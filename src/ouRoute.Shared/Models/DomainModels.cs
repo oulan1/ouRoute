@@ -172,14 +172,30 @@ public sealed class SubscriptionState
         if (Status == SubscriptionStatus.PendingActivation)
             return DurationDays;
 
-        if (Status != SubscriptionStatus.Active || ExpiresAtUtc is null)
-            return 0;
-
-        var rem = ExpiresAtUtc.Value - nowUtc;
+        var rem = GetRemainingTime(nowUtc);
         if (rem <= TimeSpan.Zero)
             return 0;
 
         return Math.Max(1, (int)Math.Ceiling(rem.TotalDays));
+    }
+
+    public TimeSpan GetRemainingTime(DateTimeOffset nowUtc)
+    {
+        if (Status == SubscriptionStatus.PendingActivation)
+            return TimeSpan.FromDays(Math.Max(0, DurationDays));
+
+        if (Status != SubscriptionStatus.Active || ExpiresAtUtc is null)
+            return TimeSpan.Zero;
+
+        var rem = ExpiresAtUtc.Value - nowUtc;
+        return rem > TimeSpan.Zero ? rem : TimeSpan.Zero;
+    }
+
+    public string FormatRemainingCountdown(DateTimeOffset nowUtc)
+    {
+        var rem = GetRemainingTime(nowUtc);
+        int days = (int)rem.TotalDays;
+        return $"{days} дн. {rem.Hours:00} ч. {rem.Minutes:00} мин.";
     }
 }
 
@@ -228,6 +244,7 @@ public sealed class AppSettings
     public string? PreviousAutoConfigUrl { get; set; }
     public bool HadPreviousAutoConfigUrl { get; set; }
     public bool HasActivePacOverride { get; set; }
+    public int? PreviousWinInetFlags { get; set; }
 }
 
 public sealed class AnalyticsData

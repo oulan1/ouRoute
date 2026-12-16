@@ -22,6 +22,7 @@ public sealed class LocalProxyServer : IDisposable
     private long _bytesReceived;
     private long _bytesSent;
     private long _connectionsHandled;
+    private long _lastWarnUnixSeconds;
 
     public int ListenPort { get; private set; }
     public bool IsRunning => _listener is not null;
@@ -127,6 +128,12 @@ public sealed class LocalProxyServer : IDisposable
                     byte[] established = "HTTP/1.1 200 Connection Established\r\nProxy-Agent: ouRoute\r\n\r\n"u8.ToArray();
                     await clientStream.WriteAsync(established, ct);
                     await clientStream.FlushAsync(ct);
+                    if (remainingBody.Length > 0)
+                    {
+                        await upStream.WriteAsync(remainingBody, ct);
+                        await upStream.FlushAsync(ct);
+                        Interlocked.Add(ref _bytesSent, remainingBody.Length);
+                    }
                 }
                 else
                 {
@@ -145,8 +152,13 @@ public sealed class LocalProxyServer : IDisposable
 
                 await RelayBidirectionalAsync(clientStream, upStream, ct);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                long prev = Interlocked.Read(ref _lastWarnUnixSeconds);
+                if (nowSec - prev >= 5 && Interlocked.CompareExchange(ref _lastWarnUnixSeconds, nowSec, prev) == prev)
+                    _logger.Warn($"Прокси-соединение ({targetHost}:{targetPort}): {ex.Message}");
+
                 try
                 {
                     byte[] badGw = "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n"u8.ToArray();
@@ -242,17 +254,34 @@ public sealed class LocalProxyServer : IDisposable
                 throw new IOException($"SOCKS5 сервер отклонил метод авторизации (0x{methodResp[1]:X2}).");
             }
 
-            // CONNECT with ATYP=0x03 (domain name resolved remotely on proxy server)
-            byte[] hostBytes = Encoding.ASCII.GetBytes(targetHost);
-            byte[] req = new byte[7 + hostBytes.Length];
-            req[0] = 0x05;
-            req[1] = 0x01; // CONNECT
-            req[2] = 0x00;
-            req[3] = 0x03; // Domain
-            req[4] = (byte)hostBytes.Length;
-            Buffer.BlockCopy(hostBytes, 0, req, 5, hostBytes.Length);
-            req[5 + hostBytes.Length] = (byte)(targetPort >> 8);
-            req[6 + hostBytes.Length] = (byte)(targetPort & 0xFF);
+            // CONNECT with ATYP=0x01/0x04 for IP literals or ATYP=0x03 for remote DNS domain resolution
+            byte[] req;
+            if (IPAddress.TryParse(targetHost, out var ip))
+            {
+                byte[] ipBytes = ip.GetAddressBytes();
+                byte atyp = ip.AddressFamily == AddressFamily.InterNetwork ? (byte)0x01 : (byte)0x04;
+                req = new byte[6 + ipBytes.Length];
+                req[0] = 0x05;
+                req[1] = 0x01; // CONNECT
+                req[2] = 0x00;
+                req[3] = atyp;
+                Buffer.BlockCopy(ipBytes, 0, req, 4, ipBytes.Length);
+                req[4 + ipBytes.Length] = (byte)(targetPort >> 8);
+                req[5 + ipBytes.Length] = (byte)(targetPort & 0xFF);
+            }
+            else
+            {
+                byte[] hostBytes = Encoding.ASCII.GetBytes(targetHost);
+                req = new byte[7 + hostBytes.Length];
+                req[0] = 0x05;
+                req[1] = 0x01; // CONNECT
+                req[2] = 0x00;
+                req[3] = 0x03; // Domain
+                req[4] = (byte)hostBytes.Length;
+                Buffer.BlockCopy(hostBytes, 0, req, 5, hostBytes.Length);
+                req[5 + hostBytes.Length] = (byte)(targetPort >> 8);
+                req[6 + hostBytes.Length] = (byte)(targetPort & 0xFF);
+            }
             await stream.WriteAsync(req, tok);
 
             byte[] hdr = new byte[4];
@@ -349,21 +378,27 @@ public sealed class LocalProxyServer : IDisposable
 
     private async Task RelayBidirectionalAsync(NetworkStream client, NetworkStream upstream, CancellationToken ct)
     {
-        var t1 = CopyCountingAsync(client, upstream, sent: true, ct);
-        var t2 = CopyCountingAsync(upstream, client, sent: false, ct);
-        await Task.WhenAny(t1, t2);
+        using var relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var t1 = CopyCountingAsync(client, upstream, sent: true, relayCts);
+        var t2 = CopyCountingAsync(upstream, client, sent: false, relayCts);
+        await Task.WhenAll(t1, t2);
     }
 
-    private async Task CopyCountingAsync(Stream src, Stream dst, bool sent, CancellationToken ct)
+    private async Task CopyCountingAsync(NetworkStream src, NetworkStream dst, bool sent, CancellationTokenSource relayCts)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(16384);
+        var tok = relayCts.Token;
         try
         {
             while (true)
             {
-                int read = await src.ReadAsync(buffer, ct);
-                if (read <= 0) break;
-                await dst.WriteAsync(buffer.AsMemory(0, read), ct);
+                int read = await src.ReadAsync(buffer, tok);
+                if (read <= 0)
+                {
+                    try { dst.Socket.Shutdown(SocketShutdown.Send); } catch { }
+                    break;
+                }
+                await dst.WriteAsync(buffer.AsMemory(0, read), tok);
                 if (sent)
                     Interlocked.Add(ref _bytesSent, read);
                 else
@@ -372,7 +407,8 @@ public sealed class LocalProxyServer : IDisposable
         }
         catch
         {
-            // Normal close on cancellation/reset
+            // Abort paired half only on unexpected reset/error
+            try { relayCts.Cancel(); } catch { }
         }
         finally
         {
@@ -384,7 +420,7 @@ public sealed class LocalProxyServer : IDisposable
         NetworkStream stream,
         CancellationToken ct)
     {
-        byte[] buffer = new byte[16384];
+        byte[] buffer = new byte[32768];
         int total = 0;
         int headerEnd = -1;
 
@@ -441,9 +477,10 @@ public sealed class LocalProxyServer : IDisposable
 
         var filteredHeaders = headersBlock
             .Split("\r\n", StringSplitOptions.RemoveEmptyEntries)
-            .Where(h => !h.StartsWith("Proxy-Connection:", StringComparison.OrdinalIgnoreCase));
+            .Where(h => !h.StartsWith("Proxy-Connection:", StringComparison.OrdinalIgnoreCase) &&
+                        !h.StartsWith("Connection:", StringComparison.OrdinalIgnoreCase));
 
-        return $"{firstLine}\r\n{string.Join("\r\n", filteredHeaders)}\r\n\r\n";
+        return $"{firstLine}\r\n{string.Join("\r\n", filteredHeaders)}\r\nConnection: close\r\n\r\n";
     }
 
     private static void ParseHostPort(string input, int defaultPort, out string host, out int port)

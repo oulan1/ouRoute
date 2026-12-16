@@ -234,4 +234,21 @@ public sealed class CoreTests
 
         Assert.Contains("var PROXY_ALL = true;", pacAll);
     }
+
+    [Fact]
+    public void SubscriptionState_FormatsRemainingCountdown_DaysHoursMinutes()
+    {
+        var start = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+        var state = new SubscriptionState
+        {
+            Status = SubscriptionStatus.Active,
+            DurationDays = 30,
+            StartedAtUtc = start
+        };
+
+        var check = start.AddDays(3).AddHours(5).AddMinutes(18).AddSeconds(42);
+        // 30d - (3d 5h 18m 42s) = 26d 18h 41m 18s
+        Assert.Equal("26 дн. 18 ч. 41 мин.", state.FormatRemainingCountdown(check));
+        Assert.Equal("0 дн. 00 ч. 00 мин.", state.FormatRemainingCountdown(start.AddDays(31)));
+    }
 }

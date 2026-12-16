@@ -5,11 +5,14 @@ chatgpt.com
 oaistatic.com
 oaiusercontent.com
 auth0.openai.com
+oai.com
+sora.com
 
 # Anthropic / Claude
 anthropic.com
 claude.ai
 claude.com
+claudeusercontent.com
 
 # Google AI / Gemini / Labs
 gemini.google.com
@@ -24,17 +27,30 @@ spotify.com
 open.spotify.com
 scdn.co
 spotifycdn.com
+spoti.fi
+spotify.link
 
-# Instagram / Threads
+# Instagram / Meta / Threads / Facebook
 instagram.com
 cdninstagram.com
+ig.me
 threads.net
+threads.com
+facebook.com
+fb.com
+fbcdn.net
+facebook.net
+fbsbx.com
+messenger.com
+meta.com
+meta.ai
 
 # X / Twitter
 x.com
 twitter.com
 twimg.com
 t.co
+tweetdeck.com
 
 # SoundCloud
 soundcloud.com
@@ -45,15 +61,20 @@ soundcloud.cloud
 notion.so
 notion.site
 notion-static.com
+notion.com
 canva.com
+canva.dev
 figma.com
+figma.net
 linear.app
 
 # AI Creative & Dev
 midjourney.com
 perplexity.ai
+pplx.ai
 poe.com
 huggingface.co
+hf.co
 cursor.com
 cursor.sh
 windsurf.com
@@ -62,21 +83,35 @@ copilot.github.com
 githubcopilot.com
 grok.com
 x.ai
+elevenlabs.io
+suno.com
+runwayml.com
+character.ai
+civitai.com
 
 # Media & Streaming
 netflix.com
 nflxvideo.net
+nflximg.net
+nflxext.com
 crunchyroll.com
 tidal.com
 deezer.com
+dzcdn.net
 vimeo.com
+vimeocdn.com
 patreon.com
+patreonusercontent.com
 medium.com
 substack.com
 linkedin.com
 licdn.com
 quora.com
+quoracdn.net
 reddit.com
 redd.it
 redditmedia.com
 redditstatic.com
+pinterest.com
+pinimg.com
+tumblr.com

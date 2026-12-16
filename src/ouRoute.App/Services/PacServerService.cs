@@ -14,17 +14,54 @@ namespace ouRoute.App.Services;
 public sealed class PacServerService : IDisposable
 {
     private const string InternetSettingsKey = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
-    private const int INTERNET_OPTION_SETTINGS_CHANGED = 39;
     private const int INTERNET_OPTION_REFRESH = 37;
+    private const int INTERNET_OPTION_SETTINGS_CHANGED = 39;
+    private const int INTERNET_OPTION_PER_CONNECTION_OPTION = 75;
+    private const int INTERNET_PER_CONN_FLAGS = 1;
+    private const int INTERNET_PER_CONN_AUTOCONFIG_URL = 4;
+    private const int PROXY_TYPE_DIRECT = 0x00000001;
+    private const int PROXY_TYPE_AUTO_PROXY_URL = 0x00000004;
 
-    [DllImport("wininet.dll", SetLastError = true)]
+    [DllImport("wininet.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength);
+
+    [DllImport("wininet.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool InternetQueryOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, ref int lpdwBufferLength);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct INTERNET_PER_CONN_OPTION_LIST
+    {
+        public int dwSize;
+        public IntPtr pszConnection;
+        public int dwOptionCount;
+        public int dwOptionError;
+        public IntPtr pOptions;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct INTERNET_PER_CONN_OPTION_VALUE
+    {
+        [FieldOffset(0)]
+        public int dwValue;
+        [FieldOffset(0)]
+        public IntPtr pszValue;
+        [FieldOffset(0)]
+        public System.Runtime.InteropServices.ComTypes.FILETIME ftValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INTERNET_PER_CONN_OPTION
+    {
+        public int dwOption;
+        public INTERNET_PER_CONN_OPTION_VALUE Value;
+    }
 
     private readonly AppLogger _logger;
     private readonly SettingsStore _settingsStore;
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private string _pacScript = string.Empty;
+    private int _pacVersion;
 
     public int PacPort { get; private set; }
     public bool IsActive => _listener is not null;
@@ -48,7 +85,7 @@ public sealed class PacServerService : IDisposable
 
         _ = ServeLoopAsync(_listener, _cts.Token);
 
-        string pacUrl = $"http://127.0.0.1:{PacPort}/proxy.pac";
+        string pacUrl = $"http://127.0.0.1:{PacPort}/proxy.pac?v={++_pacVersion}";
         ApplyWindowsPacUrl(pacUrl);
         _logger.Info($"Системный PAC активирован: {pacUrl}");
     }
@@ -74,6 +111,13 @@ public sealed class PacServerService : IDisposable
             excludeDomains,
             _settingsStore.Settings.ProxyAllBrowserTraffic,
             activeUpstreamHost);
+
+        if (IsActive && PacPort > 0)
+        {
+            string refreshedUrl = $"http://127.0.0.1:{PacPort}/proxy.pac?v={++_pacVersion}";
+            ApplyWindowsPacUrl(refreshedUrl);
+            _logger.Info($"PAC обновлён: {refreshedUrl}");
+        }
     }
 
     public void StopAndRestorePac()
@@ -96,7 +140,7 @@ public sealed class PacServerService : IDisposable
             string? current = key?.GetValue("AutoConfigURL")?.ToString();
             bool looksLikeOurPac = current is not null &&
                 current.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase) &&
-                current.EndsWith("/proxy.pac", StringComparison.OrdinalIgnoreCase);
+                current.Contains("/proxy.pac", StringComparison.OrdinalIgnoreCase);
 
             if (_settingsStore.Settings.HasActivePacOverride || looksLikeOurPac)
             {
@@ -120,11 +164,13 @@ public sealed class PacServerService : IDisposable
             object? prev = key?.GetValue("AutoConfigURL");
             _settingsStore.Settings.HadPreviousAutoConfigUrl = prev is not null;
             _settingsStore.Settings.PreviousAutoConfigUrl = prev?.ToString();
+            _settingsStore.Settings.PreviousWinInetFlags = QueryWinInetFlags();
             _settingsStore.Settings.HasActivePacOverride = true;
             _settingsStore.SaveSettings();
         }
 
         key?.SetValue("AutoConfigURL", pacUrl, RegistryValueKind.String);
+        SetWinInetPacOptions(PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL, pacUrl);
         NotifyWinInetSettingsChanged();
     }
 
@@ -137,23 +183,26 @@ public sealed class PacServerService : IDisposable
 
             string? current = key.GetValue("AutoConfigURL")?.ToString();
             bool ownsCurrent = _settingsStore.Settings.HasActivePacOverride ||
-                (current is not null && current.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase) && current.EndsWith("/proxy.pac", StringComparison.OrdinalIgnoreCase));
+                (current is not null && current.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase) && current.Contains("/proxy.pac", StringComparison.OrdinalIgnoreCase));
 
             if (!ownsCurrent) return;
 
-            if (_settingsStore.Settings.HadPreviousAutoConfigUrl &&
-                !string.IsNullOrWhiteSpace(_settingsStore.Settings.PreviousAutoConfigUrl))
-            {
-                key.SetValue("AutoConfigURL", _settingsStore.Settings.PreviousAutoConfigUrl, RegistryValueKind.String);
-            }
+            string? prevUrl = _settingsStore.Settings.HadPreviousAutoConfigUrl && !string.IsNullOrWhiteSpace(_settingsStore.Settings.PreviousAutoConfigUrl)
+                ? _settingsStore.Settings.PreviousAutoConfigUrl
+                : null;
+            int restoreFlags = _settingsStore.Settings.PreviousWinInetFlags ?? PROXY_TYPE_DIRECT;
+
+            if (prevUrl is not null)
+                key.SetValue("AutoConfigURL", prevUrl, RegistryValueKind.String);
             else
-            {
                 key.DeleteValue("AutoConfigURL", throwOnMissingValue: false);
-            }
+
+            SetWinInetPacOptions(restoreFlags, prevUrl);
 
             _settingsStore.Settings.HasActivePacOverride = false;
             _settingsStore.Settings.PreviousAutoConfigUrl = null;
             _settingsStore.Settings.HadPreviousAutoConfigUrl = false;
+            _settingsStore.Settings.PreviousWinInetFlags = null;
             _settingsStore.SaveSettings();
 
             NotifyWinInetSettingsChanged();
@@ -163,6 +212,94 @@ public sealed class PacServerService : IDisposable
         {
             _logger.Warn($"Не удалось откатить AutoConfigURL: {ex.Message}");
         }
+    }
+
+    private static int? QueryWinInetFlags()
+    {
+        try
+        {
+            var opt = new INTERNET_PER_CONN_OPTION { dwOption = INTERNET_PER_CONN_FLAGS };
+            int optSize = Marshal.SizeOf<INTERNET_PER_CONN_OPTION>();
+            IntPtr optPtr = Marshal.AllocHGlobal(optSize);
+            IntPtr listPtr = IntPtr.Zero;
+            try
+            {
+                Marshal.StructureToPtr(opt, optPtr, false);
+                var list = new INTERNET_PER_CONN_OPTION_LIST
+                {
+                    dwSize = Marshal.SizeOf<INTERNET_PER_CONN_OPTION_LIST>(),
+                    pszConnection = IntPtr.Zero,
+                    dwOptionCount = 1,
+                    dwOptionError = 0,
+                    pOptions = optPtr
+                };
+                int listSize = list.dwSize;
+                listPtr = Marshal.AllocHGlobal(listSize);
+                Marshal.StructureToPtr(list, listPtr, false);
+                if (InternetQueryOption(IntPtr.Zero, INTERNET_OPTION_PER_CONNECTION_OPTION, listPtr, ref listSize))
+                {
+                    var res = Marshal.PtrToStructure<INTERNET_PER_CONN_OPTION>(optPtr);
+                    return res.Value.dwValue;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(optPtr);
+                if (listPtr != IntPtr.Zero) Marshal.FreeHGlobal(listPtr);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static void SetWinInetPacOptions(int flags, string? pacUrl)
+    {
+        try
+        {
+            int count = pacUrl is not null ? 2 : 1;
+            int optSize = Marshal.SizeOf<INTERNET_PER_CONN_OPTION>();
+            IntPtr optsPtr = Marshal.AllocHGlobal(optSize * count);
+            IntPtr urlPtr = pacUrl is not null ? Marshal.StringToHGlobalUni(pacUrl) : IntPtr.Zero;
+            IntPtr listPtr = IntPtr.Zero;
+            try
+            {
+                var opt0 = new INTERNET_PER_CONN_OPTION
+                {
+                    dwOption = INTERNET_PER_CONN_FLAGS,
+                    Value = new INTERNET_PER_CONN_OPTION_VALUE { dwValue = flags }
+                };
+                Marshal.StructureToPtr(opt0, optsPtr, false);
+
+                if (pacUrl is not null)
+                {
+                    var opt1 = new INTERNET_PER_CONN_OPTION
+                    {
+                        dwOption = INTERNET_PER_CONN_AUTOCONFIG_URL,
+                        Value = new INTERNET_PER_CONN_OPTION_VALUE { pszValue = urlPtr }
+                    };
+                    Marshal.StructureToPtr(opt1, IntPtr.Add(optsPtr, optSize), false);
+                }
+
+                var list = new INTERNET_PER_CONN_OPTION_LIST
+                {
+                    dwSize = Marshal.SizeOf<INTERNET_PER_CONN_OPTION_LIST>(),
+                    pszConnection = IntPtr.Zero,
+                    dwOptionCount = count,
+                    dwOptionError = 0,
+                    pOptions = optsPtr
+                };
+                listPtr = Marshal.AllocHGlobal(list.dwSize);
+                Marshal.StructureToPtr(list, listPtr, false);
+                InternetSetOption(IntPtr.Zero, INTERNET_OPTION_PER_CONNECTION_OPTION, listPtr, list.dwSize);
+            }
+            finally
+            {
+                if (listPtr != IntPtr.Zero) Marshal.FreeHGlobal(listPtr);
+                if (urlPtr != IntPtr.Zero) Marshal.FreeHGlobal(urlPtr);
+                Marshal.FreeHGlobal(optsPtr);
+            }
+        }
+        catch { }
     }
 
     public static void NotifyWinInetSettingsChanged()
@@ -192,20 +329,23 @@ public sealed class PacServerService : IDisposable
                     try
                     {
                         var stream = client.GetStream();
-                        byte[] buf = new byte[1024];
-                        _ = await stream.ReadAsync(buf, ct);
+                        byte[] buf = new byte[2048];
+                        int read = await stream.ReadAsync(buf, ct);
+                        string reqHead = read > 0 ? Encoding.ASCII.GetString(buf, 0, read) : string.Empty;
+                        bool isHead = reqHead.StartsWith("HEAD ", StringComparison.OrdinalIgnoreCase);
 
                         byte[] body = Encoding.UTF8.GetBytes(_pacScript);
                         string headers =
                             "HTTP/1.1 200 OK\r\n" +
                             "Content-Type: application/x-ns-proxy-autoconfig; charset=utf-8\r\n" +
                             $"Content-Length: {body.Length}\r\n" +
-                            "Cache-Control: no-store\r\n" +
+                            "Cache-Control: no-store, no-cache, must-revalidate\r\n" +
                             "Connection: close\r\n\r\n";
 
                         byte[] hdrBytes = Encoding.ASCII.GetBytes(headers);
                         await stream.WriteAsync(hdrBytes, ct);
-                        await stream.WriteAsync(body, ct);
+                        if (!isHead)
+                            await stream.WriteAsync(body, ct);
                         await stream.FlushAsync(ct);
                     }
                     catch { }
