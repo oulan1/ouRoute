@@ -1,0 +1,82 @@
+# Curated geo-blocked & restricted services for ouRoute Proxy/Smart mode
+# OpenAI / ChatGPT
+openai.com
+chatgpt.com
+oaistatic.com
+oaiusercontent.com
+auth0.openai.com
+
+# Anthropic / Claude
+anthropic.com
+claude.ai
+claude.com
+
+# Google AI / Gemini / Labs
+gemini.google.com
+aistudio.google.com
+generativelanguage.googleapis.com
+labs.google
+notebooklm.google.com
+jules.google.com
+
+# Spotify
+spotify.com
+open.spotify.com
+scdn.co
+spotifycdn.com
+
+# Instagram / Threads
+instagram.com
+cdninstagram.com
+threads.net
+
+# X / Twitter
+x.com
+twitter.com
+twimg.com
+t.co
+
+# SoundCloud
+soundcloud.com
+sndcdn.com
+soundcloud.cloud
+
+# Notion & Productivity
+notion.so
+notion.site
+notion-static.com
+canva.com
+figma.com
+linear.app
+
+# AI Creative & Dev
+midjourney.com
+perplexity.ai
+poe.com
+huggingface.co
+cursor.com
+cursor.sh
+windsurf.com
+codeium.com
+copilot.github.com
+githubcopilot.com
+grok.com
+x.ai
+
+# Media & Streaming
+netflix.com
+nflxvideo.net
+crunchyroll.com
+tidal.com
+deezer.com
+vimeo.com
+patreon.com
+medium.com
+substack.com
+linkedin.com
+licdn.com
+quora.com
+reddit.com
+redd.it
+redditmedia.com
+redditstatic.com

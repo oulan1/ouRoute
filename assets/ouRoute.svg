@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="24" y1="16" x2="232" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#18181E"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="56" y1="56" x2="200" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)" stroke="#2A2A35" stroke-width="4"/>
+  <!-- Outer bypass loop geometry -->
+  <path d="M64 164 C64 96, 118 72, 166 72 L188 72" stroke="url(#accent)" stroke-width="18" stroke-linecap="round"/>
+  <path d="M164 48 L194 72 L164 96" stroke="url(#accent)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Secondary return / direct path -->
+  <path d="M64 184 L132 184 C168 184, 192 162, 192 128" stroke="#E4E4E7" stroke-width="14" stroke-linecap="round" stroke-opacity="0.88"/>
+  <!-- Anchor node -->
+  <circle cx="64" cy="174" r="14" fill="#F4F4F5"/>
+  <circle cx="192" cy="126" r="11" fill="#A78BFA"/>
+</svg>

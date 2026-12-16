@@ -1,0 +1,22 @@
+# Secrets & owner tools (NEVER commit)
+secrets/
+tools/
+*Admin*
+*.key
+issued_keys.log
+*.plain.json
+
+# Build artifacts
+bin/
+obj/
+publish/
+artifacts/
+*.user
+*.suo
+.vs/
+.vscode/
+*.log
+*.tmp
+payload.zip
+desktop.ini
+Thumbs.db

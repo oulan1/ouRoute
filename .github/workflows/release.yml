@@ -1,0 +1,64 @@
+name: Build and Release ouRoute
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run unit tests
+        run: dotnet test tests/ouRoute.Tests/ouRoute.Tests.csproj -c Release
+
+      - name: Publish ouRoute.App (win-x64 single-file)
+        run: |
+          dotnet publish src/ouRoute.App/ouRoute.App.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o publish/app
+
+      - name: Package payload.zip for installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path publish/payload/core | Out-Null
+          Copy-Item publish/app/ouRoute.exe publish/payload/ouRoute.exe -Force
+          Copy-Item -Recurse core-assets/* publish/payload/core/ -Force
+          if (Test-Path src/ouRoute.Installer/payload.zip) { Remove-Item src/ouRoute.Installer/payload.zip -Force }
+          Compress-Archive -Path publish/payload/* -DestinationPath src/ouRoute.Installer/payload.zip -CompressionLevel Optimal
+
+      - name: Publish ouRoute-Setup.exe (win-x64 single-file)
+        run: |
+          dotnet publish src/ouRoute.Installer/ouRoute.Installer.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o publish/setup
+
+      - name: Upload ouRoute-Setup.exe build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ouRoute-Setup
+          path: publish/setup/ouRoute-Setup.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: publish/setup/ouRoute-Setup.exe
+          generate_release_notes: true

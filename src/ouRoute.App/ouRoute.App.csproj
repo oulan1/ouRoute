@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>12</LangVersion>
+    <ApplicationIcon>..\..\assets\ouRoute.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>ouRoute</AssemblyName>
+    <Version>1.0.0</Version>
+    <Company>ouForge</Company>
+    <Product>ouRoute</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\ouRoute.Shared\ouRoute.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\ouRoute.ico" Link="Assets\ouRoute.ico" />
+    <EmbeddedResource Include="..\..\data\strategies.json" Link="FallbackData\strategies.json" />
+    <EmbeddedResource Include="..\..\data\list-general.txt" Link="FallbackData\list-general.txt" />
+    <EmbeddedResource Include="..\..\data\list-google.txt" Link="FallbackData\list-google.txt" />
+    <EmbeddedResource Include="..\..\data\list-exclude.txt" Link="FallbackData\list-exclude.txt" />
+    <EmbeddedResource Include="..\..\data\ipset.txt" Link="FallbackData\ipset.txt" />
+    <EmbeddedResource Include="..\..\data\ipset-exclude.txt" Link="FallbackData\ipset-exclude.txt" />
+    <EmbeddedResource Include="..\..\data\proxy-domains.txt" Link="FallbackData\proxy-domains.txt" />
+  </ItemGroup>
+</Project>
