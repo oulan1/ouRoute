@@ -30,7 +30,9 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        bool isUninstall = args.Any(a => string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase));
+        string exeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? string.Empty);
+        bool isUninstall = args.Any(a => string.Equals(a, "--uninstall", StringComparison.OrdinalIgnoreCase))
+            || exeName.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase);
         var win = new InstallerWindow(isUninstall);
         MainWindow = win;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
