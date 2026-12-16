@@ -18,6 +18,45 @@ public static class SetupOperations
     public static string DefaultInstallDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ouForge", "ouRoute");
 
+    public static long GetRequiredDiskSpaceBytes()
+    {
+        long total = 0;
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            string? resName = asm.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("payload.zip", StringComparison.OrdinalIgnoreCase));
+            if (resName is not null)
+            {
+                using var stream = asm.GetManifestResourceStream(resName)!;
+                using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+                foreach (var entry in archive.Entries)
+                    total += entry.Length;
+            }
+
+            string? selfExe = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(selfExe) && File.Exists(selfExe))
+                total += new FileInfo(selfExe).Length;
+        }
+        catch { }
+
+        return total > 0 ? total : 85L * 1024 * 1024;
+    }
+
+    public static long? GetAvailableDiskSpaceBytes(string path)
+    {
+        try
+        {
+            string? root = Path.GetPathRoot(Path.GetFullPath(path));
+            if (string.IsNullOrWhiteSpace(root)) return null;
+            return new DriveInfo(root).AvailableFreeSpace;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static void StopRunningProcesses()
     {
         foreach (string name in new[] { "ouCore", "ouRoute" })

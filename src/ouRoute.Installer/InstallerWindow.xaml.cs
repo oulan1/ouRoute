@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Forms = System.Windows.Forms;
@@ -12,6 +14,7 @@ public partial class InstallerWindow : Window
     private enum WizardPhase { Ready, Running, Done }
 
     private readonly bool _isUninstall;
+    private readonly long _requiredBytes;
     private WizardPhase _phase = WizardPhase.Ready;
 
     [DllImport("dwmapi.dll", PreserveSig = false)]
@@ -20,10 +23,12 @@ public partial class InstallerWindow : Window
     public InstallerWindow(bool isUninstall)
     {
         _isUninstall = isUninstall;
+        _requiredBytes = SetupOperations.GetRequiredDiskSpaceBytes();
         InitializeComponent();
         ApplyAccent();
 
         InstallPathBox.Text = SetupOperations.DefaultInstallDir;
+        UpdateDiskSpaceText();
 
         if (_isUninstall)
         {
@@ -136,6 +141,30 @@ public partial class InstallerWindow : Window
             ActionBtn.IsEnabled = true;
             System.Windows.MessageBox.Show($"Ошибка: {ex.Message}", "ouRoute Setup", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void InstallPathBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateDiskSpaceText();
+
+    private void UpdateDiskSpaceText()
+    {
+        if (DiskSpaceText is null) return;
+        double reqMb = Math.Ceiling(_requiredBytes / (1024.0 * 1024.0));
+        long? avail = SetupOperations.GetAvailableDiskSpaceBytes(InstallPathBox.Text);
+        if (avail.HasValue)
+        {
+            double availGb = avail.Value / (1024.0 * 1024.0 * 1024.0);
+            DiskSpaceText.Text = $"Требуется места на диске: {reqMb:0} МБ (доступно {availGb:0.0} ГБ)";
+        }
+        else
+        {
+            DiskSpaceText.Text = $"Требуется места на диске: {reqMb:0} МБ";
+        }
+    }
+
+    private void Titlebar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left)
+            DragMove();
     }
 
     private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
