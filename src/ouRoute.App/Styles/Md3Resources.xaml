@@ -22,7 +22,12 @@
     <SolidColorBrush x:Key="MdErrorContainerBrush" Color="#38181C"/>
     <SolidColorBrush x:Key="MdBlackDotStrokeBrush" Color="#D2D2DC"/>
 
-    <!-- Typography defaults -->
+    <!-- Typography defaults (ensures TextBlock inside ListBox/Templates never falls back to black SystemColors) -->
+    <Style TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
+    </Style>
+
     <Style x:Key="MdBaseText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
         <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
@@ -127,21 +132,29 @@
         </Setter>
     </Style>
 
-    <!-- MD3 Switch CheckBox -->
+    <!-- MD3 Switch CheckBox (M3 thumb scale + smooth slide) -->
     <Style x:Key="MdSwitch" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="MinWidth" Value="48"/>
+        <Setter Property="MinHeight" Value="28"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
-                    <Grid Width="44" Height="24">
-                        <Border x:Name="Track" CornerRadius="12" Background="{DynamicResource MdSurfaceHighBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1.5"/>
-                        <Border x:Name="Thumb" Width="16" Height="16" CornerRadius="8" HorizontalAlignment="Left" Margin="4,0,0,0" Background="{DynamicResource MdOnSurfaceVariantBrush}">
+                    <Grid Width="48" Height="28" Background="Transparent">
+                        <Border x:Name="Track" Width="48" Height="28" CornerRadius="14" Background="{DynamicResource MdSurfaceHighBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1.5"/>
+                        <Border x:Name="Thumb" Width="18" Height="18" CornerRadius="9" HorizontalAlignment="Left" Margin="5,0,0,0" Background="{DynamicResource MdOnSurfaceVariantBrush}" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
-                                <TranslateTransform x:Name="ThumbX" X="0"/>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="ThumbScale" ScaleX="0.86" ScaleY="0.86"/>
+                                    <TranslateTransform x:Name="ThumbX" X="0"/>
+                                </TransformGroup>
                             </Border.RenderTransform>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="Opacity" Value="0.92"/>
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource MdPrimaryBrush}"/>
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource MdPrimaryBrush}"/>
@@ -149,14 +162,26 @@
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="ThumbX" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16"/>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbX" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale" Storyboard.TargetProperty="ScaleX" To="1.05" Duration="0:0:0.18"/>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale" Storyboard.TargetProperty="ScaleY" To="1.05" Duration="0:0:0.18"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="ThumbX" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"/>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbX" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.18">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale" Storyboard.TargetProperty="ScaleX" To="0.86" Duration="0:0:0.18"/>
+                                        <DoubleAnimation Storyboard.TargetName="ThumbScale" Storyboard.TargetProperty="ScaleY" To="0.86" Duration="0:0:0.18"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.ExitActions>

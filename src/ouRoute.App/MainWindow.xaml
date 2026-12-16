@@ -175,6 +175,9 @@
 
                 <!-- ==================== TAB 0: HOME ==================== -->
                 <Grid x:Name="HomeView" Visibility="Visible">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="HomeViewTrans" Y="0"/>
+                    </Grid.RenderTransform>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition x:Name="HomeRightCol" Width="0"/>
@@ -213,11 +216,11 @@
                                 </Grid>
 
                                 <!-- Happ-style Large Central Toggle Button -->
-                                <Button x:Name="HeroConnectButton" Grid.Row="1" Margin="0,14,0,0" Height="56" Cursor="Hand"
+                                <Button x:Name="HeroConnectButton" Grid.Row="1" Margin="0,14,0,0" Height="58" Cursor="Hand"
                                         Click="HeroConnectButton_Click" BorderThickness="0">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
-                                            <Border x:Name="Track" CornerRadius="28"
+                                            <Border x:Name="Track" CornerRadius="29"
                                                     Background="{DynamicResource MdSurfaceHighBrush}"
                                                     BorderBrush="{DynamicResource MdOutlineVariantBrush}"
                                                     BorderThickness="1" Padding="6">
@@ -226,17 +229,26 @@
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                FontSize="13" FontWeight="Medium"
                                                                Foreground="{DynamicResource MdOnSurfaceVariantBrush}"
-                                                               Margin="44,0,12,0"/>
+                                                               Margin="48,0,12,0"/>
                                                     <Border x:Name="Thumb" Width="44" Height="44" CornerRadius="22"
-                                                            HorizontalAlignment="Left"
-                                                            Background="{DynamicResource MdOnSurfaceBrush}">
+                                                            HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                            Background="{DynamicResource MdOnSurfaceBrush}"
+                                                            RenderTransformOrigin="0.5,0.5">
                                                         <Border.RenderTransform>
-                                                            <TranslateTransform x:Name="HeroThumbX" X="0"/>
+                                                            <TransformGroup>
+                                                                <ScaleTransform x:Name="HeroThumbScale" ScaleX="1" ScaleY="1"/>
+                                                                <TranslateTransform x:Name="HeroThumbX" X="0"/>
+                                                            </TransformGroup>
                                                         </Border.RenderTransform>
                                                         <Path x:Name="PowerGlyph" Data="M10,3 V10 M6.2,5.4 A6.5,6.5 0 1,0 13.8,5.4"
                                                               Stroke="{DynamicResource MdSurfaceSolidBrush}" StrokeThickness="1.8"
                                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                              Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                              Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              RenderTransformOrigin="0.5,0.5">
+                                                            <Path.RenderTransform>
+                                                                <RotateTransform x:Name="HeroGlyphRotate" Angle="0"/>
+                                                            </Path.RenderTransform>
+                                                        </Path>
                                                     </Border>
                                                 </Grid>
                                             </Border>
@@ -294,11 +306,13 @@
 
                             <ListBox x:Name="StrategiesListBox" Grid.Row="1"
                                      Background="Transparent" BorderThickness="0"
+                                     Foreground="{DynamicResource MdOnSurfaceBrush}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      SelectionChanged="StrategiesListBox_SelectionChanged">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
                                         <Setter Property="Padding" Value="0"/>
                                         <Setter Property="Margin" Value="0,2"/>
                                         <Setter Property="Background" Value="Transparent"/>
@@ -346,6 +360,9 @@
 
                 <!-- ==================== TAB 1: PROXIES ==================== -->
                 <Grid x:Name="ProxiesView" Visibility="Collapsed">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="ProxiesViewTrans" Y="0"/>
+                    </Grid.RenderTransform>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -406,6 +423,9 @@
 
                 <!-- ==================== TAB 2: SETTINGS ==================== -->
                 <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer.RenderTransform>
+                        <TranslateTransform x:Name="SettingsViewTrans" Y="0"/>
+                    </ScrollViewer.RenderTransform>
                     <StackPanel Margin="0,0,4,12">
                         <TextBlock Text="Настройки" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
@@ -457,15 +477,19 @@
                         <!-- Core & System Switches -->
                         <Border Style="{StaticResource MdCard}" Margin="0,0,0,10">
                             <StackPanel>
-                                <Grid Margin="0,0,0,10">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="Game Filter" FontSize="13" FontWeight="Medium"/>
-                                        <TextBlock Text="Расширенные TCP/UDP порты (1024–65535)" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Game Filter" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Расширенные TCP/UDP порты (1024–65535)" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="GameFilterSwitch" Style="{StaticResource MdSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                    <CheckBox x:Name="GameFilterSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
 
-                                <StackPanel Margin="0,0,0,12">
+                                <StackPanel Margin="0,0,0,14">
                                     <TextBlock Text="Режим IPSet" FontSize="13" FontWeight="Medium" Margin="0,0,0,6"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -479,28 +503,40 @@
                                     </Grid>
                                 </StackPanel>
 
-                                <Grid Margin="0,0,0,10">
-                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
                                         <TextBlock Text="Проксировать весь веб-трафик браузера" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
-                                        <TextBlock Text="Локальная сеть и банки РФ остаются напрямую" FontSize="11" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Локальная сеть и банки РФ остаются напрямую" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="ProxyAllSwitch" Style="{StaticResource MdSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
-                                </Grid>
-
-                                <Grid Margin="0,0,0,10">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="Автозапуск с Windows" FontSize="13" FontWeight="Medium"/>
-                                        <TextBlock Text="Через Планировщик задач без окна UAC" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="AutostartSwitch" Style="{StaticResource MdSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="AutostartSwitch_Click"/>
+                                    <CheckBox x:Name="ProxyAllSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
 
                                 <Grid Margin="0,0,0,12">
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="Запускать свёрнутым в трей" FontSize="13" FontWeight="Medium"/>
-                                        <TextBlock Text="При автозапуске прятать окно в область уведомлений" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Автозапуск с Windows" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Через Планировщик задач без окна UAC" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="StartMinimizedSwitch" Style="{StaticResource MdSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                    <CheckBox x:Name="AutostartSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="AutostartSwitch_Click"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Запускать свёрнутым в трей" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="При автозапуске прятать окно в область уведомлений" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="StartMinimizedSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
 
                                 <StackPanel>

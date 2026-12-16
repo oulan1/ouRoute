@@ -321,16 +321,37 @@ public partial class MainWindow : Window
             HeroConnectButton.Template.FindName("Thumb", HeroConnectButton) is Border thumb &&
             HeroConnectButton.Template.FindName("TrackHint", HeroConnectButton) is TextBlock hint &&
             HeroConnectButton.Template.FindName("HeroThumbX", HeroConnectButton) is TranslateTransform trans &&
+            HeroConnectButton.Template.FindName("HeroThumbScale", HeroConnectButton) is ScaleTransform thumbScale &&
             HeroConnectButton.Template.FindName("PowerGlyph", HeroConnectButton) is System.Windows.Shapes.Path glyph)
         {
             double travel = Math.Max(0, HeroConnectButton.ActualWidth - 58);
-            if (travel < 40) travel = 270;
+            if (travel < 40) travel = 266;
 
-            var anim = new DoubleAnimation(active ? travel : 0, TimeSpan.FromMilliseconds(220))
+            var duration = SystemParameters.ClientAreaAnimation ? TimeSpan.FromMilliseconds(260) : TimeSpan.Zero;
+            var anim = new DoubleAnimation(active ? travel : 0, duration)
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             trans.BeginAnimation(TranslateTransform.XProperty, anim);
+
+            if (busy && SystemParameters.ClientAreaAnimation)
+            {
+                var pulse = new DoubleAnimation(0.92, 1.06, TimeSpan.FromMilliseconds(550))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                };
+                thumbScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+                thumbScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+            }
+            else
+            {
+                thumbScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                thumbScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                thumbScale.ScaleX = 1.0;
+                thumbScale.ScaleY = 1.0;
+            }
 
             if (active)
             {
@@ -339,7 +360,7 @@ public partial class MainWindow : Window
                 thumb.Background = (Brush)FindResource("MdPrimaryBrush");
                 glyph.Stroke = (Brush)FindResource("MdOnPrimaryBrush");
                 hint.Text = "Нажмите, чтобы отключить";
-                hint.Margin = new Thickness(12, 0, 48, 0);
+                hint.Margin = new Thickness(12, 0, 52, 0);
             }
             else if (busy)
             {
@@ -353,7 +374,7 @@ public partial class MainWindow : Window
                 thumb.Background = (Brush)FindResource("MdOnSurfaceBrush");
                 glyph.Stroke = (Brush)FindResource("MdSurfaceSolidBrush");
                 hint.Text = "Нажмите, чтобы подключить";
-                hint.Margin = new Thickness(44, 0, 12, 0);
+                hint.Margin = new Thickness(52, 0, 12, 0);
             }
         }
     }
@@ -480,8 +501,9 @@ public partial class MainWindow : Window
         titleStack.Children.Add(new TextBlock
         {
             Text = strat.Name,
-            FontSize = 12.5,
+            FontSize = 13,
             FontWeight = FontWeights.Medium,
+            Foreground = (Brush)FindResource("MdOnSurfaceBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         if (checkRes is not null)
@@ -489,8 +511,8 @@ public partial class MainWindow : Window
             titleStack.Children.Add(new TextBlock
             {
                 Text = checkRes.Errors == 0 ? "0 ошибок" : $"{checkRes.Errors} ош. из {checkRes.TotalChecks}",
-                FontSize = 10.5,
-                Foreground = (Brush)FindResource("MdMutedBrush")
+                FontSize = 11,
+                Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
             });
         }
         Grid.SetColumn(titleStack, 1);
@@ -637,7 +659,13 @@ public partial class MainWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var left = new StackPanel();
-            left.Children.Add(new TextBlock { Text = srv.Name, FontSize = 14, FontWeight = FontWeights.SemiBold });
+            left.Children.Add(new TextBlock
+            {
+                Text = srv.Name,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("MdOnSurfaceBrush")
+            });
             left.Children.Add(new TextBlock
             {
                 Text = $"{srv.PrimaryProtocolLabel} · {srv.EndpointSummary}",
@@ -938,14 +966,25 @@ public partial class MainWindow : Window
         UpdateBuyPricePreview();
         var (_, yrSave) = PricingCalculator.CalculatePrice(PricingCalculator.YearDays);
         BuyYearSavingsText.Text = $"-{yrSave}%";
-        BuyProOverlay.Visibility = Visibility.Visible;
+        ShowOverlayAnimated(BuyProOverlay);
     }
 
     private void OpenActivateKey_Click(object sender, RoutedEventArgs e)
     {
         ActivateKeyErrorText.Visibility = Visibility.Collapsed;
         ActivateKeyTextBox.Text = string.Empty;
-        ActivateKeyOverlay.Visibility = Visibility.Visible;
+        ShowOverlayAnimated(ActivateKeyOverlay);
+    }
+
+    private static void ShowOverlayAnimated(UIElement overlay)
+    {
+        overlay.Opacity = 0;
+        overlay.Visibility = Visibility.Visible;
+        var dur = SystemParameters.ClientAreaAnimation ? TimeSpan.FromMilliseconds(180) : TimeSpan.Zero;
+        overlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, dur)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     private void CloseModals_Click(object sender, RoutedEventArgs e)
@@ -1238,7 +1277,10 @@ public partial class MainWindow : Window
 
     private void SelectNavPage(NavPage page)
     {
+        int prevIdx = (int)_activePage;
+        int nextIdx = (int)page;
         _activePage = page;
+
         HomeView.Visibility = page == NavPage.Home ? Visibility.Visible : Visibility.Collapsed;
         ProxiesView.Visibility = page == NavPage.Proxies ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = page == NavPage.Settings ? Visibility.Visible : Visibility.Collapsed;
@@ -1249,6 +1291,27 @@ public partial class MainWindow : Window
 
         if (page == NavPage.Settings)
             RefreshAnalyticsUi();
+
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            UIElement activeEl = page switch
+            {
+                NavPage.Proxies => ProxiesView,
+                NavPage.Settings => SettingsView,
+                _ => HomeView
+            };
+            TranslateTransform activeTrans = page switch
+            {
+                NavPage.Proxies => ProxiesViewTrans,
+                NavPage.Settings => SettingsViewTrans,
+                _ => HomeViewTrans
+            };
+
+            double fromY = nextIdx >= prevIdx ? 12 : -12;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            activeEl.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            activeTrans.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
     }
 
     private void ToggleRailButton_Click(object sender, RoutedEventArgs e)
@@ -1321,7 +1384,7 @@ public partial class MainWindow : Window
         ExitConfirmMessage.Text = _isConnected
             ? "Вы уверены, что хотите закрыть ouRoute? Активное соединение и обход будут автоматически остановлены"
             : "Закрыть ouRoute?";
-        ExitConfirmOverlay.Visibility = Visibility.Visible;
+        ShowOverlayAnimated(ExitConfirmOverlay);
     }
 
     private void CancelExitButton_Click(object sender, RoutedEventArgs e)
