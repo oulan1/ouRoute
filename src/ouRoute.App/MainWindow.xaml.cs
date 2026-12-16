@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private bool _suppressSelectionEvents;
     private CancellationTokenSource? _deepCheckCts;
     private ReleaseUpdateInfo? _pendingUpdate;
+    private string? _checkingStrategyId;
 
     private enum NavPage { Home = 0, Services = 1, Settings = 2 }
     private NavPage _activePage = NavPage.Home;
@@ -509,6 +510,7 @@ public partial class MainWindow : Window
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         _store.Settings.DeepCheckResults.TryGetValue(strat.Id, out var checkRes);
         var (dotFill, dotStroke, checkSummary) = GetDeepCheckVisual(checkRes);
@@ -568,6 +570,27 @@ public partial class MainWindow : Window
             topRow.Children.Add(proBadge);
         }
 
+        if (string.Equals(_checkingStrategyId, strat.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            var pulseDot = new Ellipse
+            {
+                Width = 9,
+                Height = 9,
+                Fill = new SolidColorBrush(Color.FromRgb(0x9E, 0x9E, 0xB0)),
+                Margin = new Thickness(6, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var blink = new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(420))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            };
+            pulseDot.BeginAnimation(OpacityProperty, blink);
+            Grid.SetColumn(pulseDot, 3);
+            topRow.Children.Add(pulseDot);
+        }
+
         // Expand/collapse chevron button (no white tooltip!)
         var chevronBtn = new System.Windows.Controls.Button
         {
@@ -591,7 +614,7 @@ public partial class MainWindow : Window
             RenderTransform = new RotateTransform(isExpanded ? 180 : 0)
         };
         chevronBtn.Content = chevronPath;
-        Grid.SetColumn(chevronBtn, 3);
+        Grid.SetColumn(chevronBtn, 4);
         topRow.Children.Add(chevronBtn);
 
         outer.Children.Add(topRow);
@@ -1218,10 +1241,13 @@ public partial class MainWindow : Window
         {
             var progress = new Progress<DeepCheckProgress>(p =>
             {
+                _checkingStrategyId = p.CurrentProfileId;
+                RebuildStrategiesList();
                 UpdateHeroVisualState("Автоподбор...", $"{p.CompletedProfiles + 1}/{p.TotalProfiles}: {p.CurrentProfileName}", false, true);
             });
 
             var best = await _deepCheckService.RunQuickAutoSelectAsync(GetAllAvailableStrategies(), progress, _deepCheckCts.Token);
+            _checkingStrategyId = null;
             if (best is not null)
             {
                 _store.Settings.SelectedStrategyId = best.Id;
@@ -1231,15 +1257,19 @@ public partial class MainWindow : Window
             }
             else
             {
+                RebuildStrategiesList();
                 UpdateHeroVisualState("Отключено", "Рабочий профиль не найден", false, false);
             }
         }
         catch (OperationCanceledException)
         {
+            _checkingStrategyId = null;
+            RebuildStrategiesList();
             UpdateHeroVisualState("Отключено", "Автоподбор отменён", false, false);
         }
         finally
         {
+            _checkingStrategyId = null;
             _deepCheckCts?.Dispose();
             _deepCheckCts = null;
             AutoSelectBtn.Content = "Автоподбор";
@@ -1269,20 +1299,24 @@ public partial class MainWindow : Window
                 double pct = p.TotalProfiles > 0 ? (double)p.CompletedProfiles / p.TotalProfiles * 100.0 : 0;
                 DeepCheckProgressBar.Value = pct;
                 DeepCheckStatusText.Text = $"{p.CompletedProfiles}/{p.TotalProfiles}: {p.CurrentProfileName}";
-                if (p.LatestResult is not null)
-                    RebuildStrategiesList();
+                _checkingStrategyId = p.LatestResult is null ? p.CurrentProfileId : null;
+                RebuildStrategiesList();
             });
 
             await _deepCheckService.RunDeepCheckAsync(strats, progress, _deepCheckCts.Token);
+            _checkingStrategyId = null;
             DeepCheckStatusText.Text = $"Проверка завершена ({strats.Count} профилей)";
             RebuildStrategiesList();
         }
         catch (OperationCanceledException)
         {
+            _checkingStrategyId = null;
+            RebuildStrategiesList();
             DeepCheckStatusText.Text = "Проверка отменена";
         }
         finally
         {
+            _checkingStrategyId = null;
             _deepCheckCts?.Dispose();
             _deepCheckCts = null;
             DeepCheckActionBtn.Content = "Запустить";
@@ -1370,9 +1404,11 @@ public partial class MainWindow : Window
 
             string setupPath = await _syncService.DownloadInstallerToTempAsync(_pendingUpdate.DownloadUrl, progress);
             await DisconnectAsync();
-            GitHubSyncService.LaunchSilentUpdate(setupPath, AppContext.BaseDirectory);
+            string installDir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+            GitHubSyncService.LaunchSilentUpdate(setupPath, installDir);
             _isClosingConfirmed = true;
             Close();
+            System.Windows.Application.Current.Shutdown();
         }
         catch (Exception ex)
         {
@@ -1380,6 +1416,7 @@ public partial class MainWindow : Window
             UpdateBannerButton.IsEnabled = true;
             if (UpdateBannerButton.Template.FindName("UpdateBannerText", UpdateBannerButton) is TextBlock t)
                 t.Text = $"Нажмите для обновления ({_pendingUpdate.TagVersion})";
+            System.Windows.MessageBox.Show($"Не удалось загрузить обновление: {ex.Message}", "Обновление ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

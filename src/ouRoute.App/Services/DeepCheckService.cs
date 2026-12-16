@@ -6,7 +6,7 @@ using ouRoute.Shared.Models;
 
 namespace ouRoute.App.Services;
 
-public sealed record DeepCheckProgress(int CompletedProfiles, int TotalProfiles, string CurrentProfileName, DeepCheckResult? LatestResult);
+public sealed record DeepCheckProgress(int CompletedProfiles, int TotalProfiles, string CurrentProfileId, string CurrentProfileName, DeepCheckResult? LatestResult);
 
 /// <summary>
 /// Runs zapret-accurate 12-target deep DPI checks (curl.exe HEAD HTTP/1.1 + TLS 1.2 + TLS 1.3),
@@ -62,7 +62,7 @@ public sealed class DeepCheckService
         {
             ct.ThrowIfCancellationRequested();
             var strat = strategies[i];
-            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Name, null));
+            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
             int errors = await TestSingleStrategyAsync(strat, DeepTargets, ct);
             var res = new DeepCheckResult
@@ -77,7 +77,7 @@ public sealed class DeepCheckService
             _store.SaveSettings();
 
             _logger.Info($"Глубокая проверка [{strat.Name}]: {errors} ошибок из {DeepTargets.Length}.");
-            progress?.Report(new DeepCheckProgress(i + 1, strategies.Count, strat.Name, res));
+            progress?.Report(new DeepCheckProgress(i + 1, strategies.Count, strat.Id, strat.Name, res));
         }
 
         _engine.Stop();
@@ -96,7 +96,7 @@ public sealed class DeepCheckService
         {
             ct.ThrowIfCancellationRequested();
             var strat = strategies[i];
-            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Name, null));
+            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
             int errors = await TestSingleStrategyAsync(strat, QuickTargets, ct);
             if (errors < bestErrors)

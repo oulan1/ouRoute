@@ -191,9 +191,11 @@ public static class SetupOperations
         string mainExe = Path.Combine(installDir, "ouRoute.exe");
         if (File.Exists(mainExe))
         {
+            string cleanupArg = !string.IsNullOrWhiteSpace(selfExe) ? $"--cleanup-setup \"{selfExe}\"" : string.Empty;
             Process.Start(new ProcessStartInfo
             {
                 FileName = mainExe,
+                Arguments = cleanupArg,
                 WorkingDirectory = installDir,
                 UseShellExecute = true
             });
@@ -310,7 +312,7 @@ public static class SetupOperations
         if (key is null) return;
         key.SetValue("DisplayName", "ouRoute", RegistryValueKind.String);
         key.SetValue("Publisher", "ouForge", RegistryValueKind.String);
-        key.SetValue("DisplayVersion", "1.0.2", RegistryValueKind.String);
+        key.SetValue("DisplayVersion", "1.0.3", RegistryValueKind.String);
         key.SetValue("DisplayIcon", $"\"{Path.Combine(installDir, "ouRoute.exe")}\",0", RegistryValueKind.String);
         key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall", RegistryValueKind.String);

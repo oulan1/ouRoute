@@ -11,7 +11,7 @@
     <ApplicationIcon>..\..\assets\ouRoute.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ouRoute</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Company>ouForge</Company>
     <Product>ouRoute</Product>
   </PropertyGroup>

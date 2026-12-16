@@ -43,9 +43,15 @@ public partial class App : System.Windows.Application
         _proxyServer = new LocalProxyServer(_logger);
         _pacServer = new PacServerService(_logger, _store);
 
-        // Orphan cleanup after crash or abrupt termination
+        // Orphan cleanup after crash or abrupt termination, plus cleanup of temp update installers
         CoreEngineService.KillOrphanCoreProcesses();
         _pacServer.RecoverOrphanedPacOnStartup();
+        string? cleanupSetup = GetArgValue(e.Args, "--cleanup-setup");
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2500);
+            GitHubSyncService.CleanupTempUpdateInstallers(cleanupSetup);
+        });
 
         AppDomain.CurrentDomain.UnhandledException += (_, _) => EmergencyCleanup();
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -107,5 +113,15 @@ public partial class App : System.Windows.Application
         try { _pacServer?.StopAndRestorePac(); } catch { }
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         try { _singleInstanceMutex?.Dispose(); } catch { }
+    }
+
+    private static string? GetArgValue(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
     }
 }

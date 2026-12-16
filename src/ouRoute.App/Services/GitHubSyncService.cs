@@ -152,7 +152,12 @@ public sealed class GitHubSyncService
     public async Task<string> DownloadInstallerToTempAsync(string downloadUrl, IProgress<double>? progress, CancellationToken ct = default)
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"ouRoute-Setup-{Guid.NewGuid():N}.exe");
-        using var resp = await _http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+
+        // Dedicated HttpClient with extended timeout for ~145 MB installer download
+        using var downloadClient = new HttpClient { Timeout = TimeSpan.FromMinutes(15) };
+        downloadClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ouRoute-Updater", "1.0.2"));
+
+        using var resp = await downloadClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
 
         long? totalBytes = resp.Content.Headers.ContentLength;
@@ -184,6 +189,25 @@ public sealed class GitHubSyncService
             UseShellExecute = true
         };
         Process.Start(psi);
+    }
+
+    public static void CleanupTempUpdateInstallers(string? explicitPath = null)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
+                File.Delete(explicitPath);
+        }
+        catch { }
+
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.GetTempPath(), "ouRoute-Setup-*.exe"))
+            {
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch { }
     }
 
     private async Task<(string? Content, DateTimeOffset? NetworkDate)> DownloadWithFallbackAsync(string fileName, CancellationToken ct)
