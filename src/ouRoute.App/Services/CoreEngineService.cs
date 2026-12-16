@@ -196,6 +196,36 @@ public sealed class CoreEngineService : IDisposable
         }
 
         KillOrphanCoreProcesses();
+        UnloadWinDivertDriver();
+    }
+
+    public static void UnloadWinDivertDriver()
+    {
+        foreach (string svc in new[] { "WinDivert", "WinDivert14" })
+        {
+            RunScQuiet($"stop {svc}");
+            RunScQuiet($"delete {svc}");
+        }
+    }
+
+    private static void RunScQuiet(string args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+        }
+        catch { }
     }
 
     public static void KillOrphanCoreProcesses()

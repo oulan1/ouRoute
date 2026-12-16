@@ -89,6 +89,7 @@ public static class SetupOperations
     {
         progress?.Report((10, "Остановка активных процессов..."));
         StopRunningProcesses();
+        UnloadWinDivertIfRunning();
         RollbackPacIfOwned();
 
         Directory.CreateDirectory(installDir);
@@ -204,8 +205,9 @@ public static class SetupOperations
 
     public static void Uninstall(bool removeUserData, IProgress<(double Percent, string Stage)>? progress)
     {
-        progress?.Report((15, "Остановка ouRoute и ouCore..."));
+        progress?.Report((15, "Остановка ouRoute, ouCore и драйвера WinDivert..."));
         StopRunningProcesses();
+        UnloadWinDivertIfRunning();
 
         progress?.Report((35, "Удаление задачи автозапуска..."));
         RemoveAutostartTask();
@@ -248,9 +250,10 @@ public static class SetupOperations
         // Schedule silent self-delete of Uninstall.exe (and installDir if empty)
         if (Directory.Exists(installDir))
         {
+            string parentForge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ouForge");
             string cmd = removeUserData
-                ? $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{installDir}\""
-                : $"/c timeout /t 2 /nobreak >nul & del /f /q \"{Path.Combine(installDir, "Uninstall.exe")}\" & rmdir \"{installDir}\" 2>nul";
+                ? $"/c timeout /t 2 /nobreak >nul & rmdir /s /q \"{installDir}\" & rmdir \"{parentForge}\" 2>nul"
+                : $"/c timeout /t 2 /nobreak >nul & del /f /q \"{Path.Combine(installDir, "Uninstall.exe")}\" & rmdir \"{installDir}\" 2>nul & rmdir \"{parentForge}\" 2>nul";
             try
             {
                 Process.Start(new ProcessStartInfo
@@ -264,6 +267,77 @@ public static class SetupOperations
             }
             catch { }
         }
+    }
+
+    public static void UnloadWinDivertIfRunning()
+    {
+        if (!IsServiceInstalled("WinDivert") && !IsServiceInstalled("WinDivert14"))
+            return;
+
+        RunSc("stop WinDivert");
+        RunSc("delete WinDivert");
+        RunSc("stop WinDivert14");
+        RunSc("delete WinDivert14");
+
+        if (!IsServiceInstalled("WinDivert") && !IsServiceInstalled("WinDivert14"))
+            return;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = "/c sc stop WinDivert & sc delete WinDivert & sc stop WinDivert14 & sc delete WinDivert14",
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(5000);
+        }
+        catch { }
+    }
+
+    private static bool IsServiceInstalled(string serviceName)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = $"query {serviceName}",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+            return p?.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void RunSc(string args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = args,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2500);
+        }
+        catch { }
     }
 
     public static void LaunchInstalledApp(string installDir)
@@ -312,7 +386,7 @@ public static class SetupOperations
         if (key is null) return;
         key.SetValue("DisplayName", "ouRoute", RegistryValueKind.String);
         key.SetValue("Publisher", "ouForge", RegistryValueKind.String);
-        key.SetValue("DisplayVersion", "1.0.5", RegistryValueKind.String);
+        key.SetValue("DisplayVersion", "1.0.6", RegistryValueKind.String);
         key.SetValue("DisplayIcon", $"\"{Path.Combine(installDir, "ouRoute.exe")}\",0", RegistryValueKind.String);
         key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall", RegistryValueKind.String);
