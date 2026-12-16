@@ -81,7 +81,7 @@
                     <Button x:Name="MaximizeButton" Style="{StaticResource MdIconButton}" ToolTip="Развернуть на весь экран" Click="MaximizeButton_Click">
                         <Path x:Name="MaximizeIcon" Data="M5,5 H15 V15 H5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="20" Height="20"/>
                     </Button>
-                    <Button Style="{StaticResource MdIconButton}" ToolTip="Закрыть" Click="CloseButton_Click">
+                    <Button Style="{StaticResource MdCloseTitleButton}" ToolTip="Закрыть" Click="CloseButton_Click">
                         <Path Data="M5,5 L15,15 M15,5 L5,15" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="20" Height="20"/>
                     </Button>
                 </StackPanel>
@@ -830,35 +830,100 @@
             </Border>
         </Grid>
 
-        <!-- 4. Animated Thank-You Envelope Overlay -->
-        <Grid x:Name="ThankYouEnvelopeOverlay" Grid.RowSpan="2" Background="#CC060609" Visibility="Collapsed" Opacity="0">
-            <Grid MaxWidth="360" VerticalAlignment="Center" Margin="20">
-                <Border x:Name="EnvelopeLetterCard" Background="{DynamicResource MdSurfaceSolidBrush}" BorderBrush="{DynamicResource MdPrimaryBrush}" BorderThickness="1" CornerRadius="18" Padding="20" Margin="8,0,8,44" Opacity="0">
-                    <Border.RenderTransform>
-                        <TranslateTransform x:Name="LetterSlideY" Y="56"/>
-                    </Border.RenderTransform>
-                    <StackPanel>
-                        <TextBlock Text="Спасибо за поддержку ouRoute" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                        <TextBlock x:Name="EnvelopeBodyText" Text="" FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" LineHeight="18"/>
-                        <TextBlock Text="— ouForge" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource MdPrimaryBrush}" Margin="0,12,0,16"/>
-                        <Button Style="{StaticResource MdFilledButton}" Content="Продолжить" Click="CloseEnvelopeOverlay_Click"/>
-                    </StackPanel>
-                </Border>
+        <!-- 4. Two-Step Animated Thank-You Envelope Overlay -->
+        <Grid x:Name="ThankYouEnvelopeOverlay" Grid.RowSpan="2" Panel.ZIndex="100" Background="#F0060609" Visibility="Collapsed" Opacity="0">
+            <!-- Stage 1: Closed Vector Envelope + Open Button -->
+            <StackPanel x:Name="ClosedEnvelopeStage" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" RenderTransformOrigin="0.5,0.5">
+                <StackPanel.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="ClosedEnvelopeScale" ScaleX="0.92" ScaleY="0.92"/>
+                        <TranslateTransform x:Name="ClosedEnvelopeY" Y="32"/>
+                    </TransformGroup>
+                </StackPanel.RenderTransform>
 
-                <Grid Height="76" VerticalAlignment="Bottom" IsHitTestVisible="False">
-                    <Border Background="{DynamicResource MdSurfaceContainerBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14"/>
-                    <Viewbox Stretch="Fill">
-                        <Canvas Width="320" Height="76">
-                            <Path Data="M0,0 L160,44 L320,0" Stroke="{DynamicResource MdPrimaryBrush}" StrokeThickness="2" Fill="Transparent"/>
-                            <Path x:Name="EnvelopeFlapPath" Data="M0,0 L160,42 L320,0 Z" Fill="{DynamicResource MdPrimaryContainerBrush}" Stroke="{DynamicResource MdPrimaryBrush}" StrokeThickness="1.5">
+                <Border Width="296" Height="188"
+                        Background="#15151C"
+                        BorderBrush="{DynamicResource MdPrimaryBrush}"
+                        BorderThickness="1.5"
+                        CornerRadius="18"
+                        ClipToBounds="True">
+                    <Grid Background="#15151C">
+                        <!-- Inner fold lines & top flap -->
+                        <Canvas Width="294" Height="186" ClipToBounds="True" Background="#15151C">
+                            <!-- Bottom V-fold -->
+                            <Path Data="M8,176 L147,86 L286,176"
+                                  Stroke="#2D2D3A" StrokeThickness="1.5" Fill="Transparent"/>
+                            <!-- Side folds -->
+                            <Path Data="M8,10 L108,102 M286,10 L186,102"
+                                  Stroke="#2D2D3A" StrokeThickness="1.2"/>
+                            <!-- Top Flap -->
+                            <Path x:Name="EnvelopeFlapPath"
+                                  Data="M4,6 L147,104 L290,6 Z"
+                                  Fill="#1E1E28"
+                                  Stroke="{DynamicResource MdPrimaryBrush}"
+                                  StrokeThickness="1.4"
+                                  StrokeLineJoin="Round">
                                 <Path.RenderTransform>
-                                    <ScaleTransform x:Name="EnvelopeFlapScaleY" ScaleY="1" CenterX="160" CenterY="0"/>
+                                    <ScaleTransform x:Name="EnvelopeFlapScaleY" ScaleY="1" CenterX="147" CenterY="6"/>
                                 </Path.RenderTransform>
                             </Path>
                         </Canvas>
-                    </Viewbox>
-                </Grid>
-            </Grid>
+
+                        <!-- Wax / Metal Seal Badge in Center -->
+                        <Border x:Name="EnvelopeSealBadge" Width="46" Height="46" CornerRadius="23"
+                                Background="{DynamicResource MdPrimaryContainerBrush}"
+                                BorderBrush="{DynamicResource MdPrimaryBrush}" BorderThickness="1.5"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,12,0,0">
+                            <Viewbox Width="22" Height="22">
+                                <Canvas Width="256" Height="256">
+                                    <Path Data="M64,164 C64,96 118,72 166,72 L188,72 M164,48 L194,72 L164,96"
+                                          Stroke="{DynamicResource MdOnPrimaryContainerBrush}" StrokeThickness="24"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                    <Ellipse Width="30" Height="30" Canvas.Left="49" Canvas.Top="159" Fill="{DynamicResource MdOnPrimaryContainerBrush}"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="Вам письмо от ouForge" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,16,0,4"/>
+                <TextBlock Text="Благодарность за поддержку проекта" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" HorizontalAlignment="Center" Margin="0,0,0,16"/>
+                <Button x:Name="OpenEnvelopeBtn" Style="{StaticResource MdFilledButton}" Content="Открыть" Width="180" HorizontalAlignment="Center" Click="OpenEnvelopeButton_Click"/>
+            </StackPanel>
+
+            <!-- Stage 2: Opened Letter Card + Continue Button -->
+            <Border x:Name="OpenedLetterStage" MaxWidth="360" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20"
+                    Background="{DynamicResource MdSurfaceSolidBrush}" BorderBrush="{DynamicResource MdPrimaryBrush}"
+                    BorderThickness="1.2" CornerRadius="20" Padding="22" Visibility="Collapsed" Opacity="0">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="LetterSlideY" Y="28"/>
+                </Border.RenderTransform>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource MdPrimaryContainerBrush}" Margin="0,0,12,0">
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="256" Height="256">
+                                    <Path Data="M64,164 C64,96 118,72 166,72 L188,72 M164,48 L194,72 L164,96"
+                                          Stroke="{DynamicResource MdOnPrimaryContainerBrush}" StrokeThickness="24"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                    <Ellipse Width="30" Height="30" Canvas.Left="49" Canvas.Top="159" Fill="{DynamicResource MdOnPrimaryContainerBrush}"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Спасибо за поддержку ouRoute" FontSize="15.5" FontWeight="SemiBold"/>
+                            <TextBlock Text="ouRoute Pro активирован" FontSize="11" Foreground="{DynamicResource MdPrimaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Border Background="{DynamicResource MdSurfaceLowBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14" Padding="14,12">
+                        <TextBlock x:Name="EnvelopeBodyText" Text="" FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceBrush}" TextWrapping="Wrap" LineHeight="19"/>
+                    </Border>
+
+                    <TextBlock Text="— ouForge" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource MdPrimaryBrush}" Margin="0,12,0,16" HorizontalAlignment="Right"/>
+                    <Button Style="{StaticResource MdFilledButton}" Content="Продолжить" Click="CloseEnvelopeOverlay_Click"/>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </Window>

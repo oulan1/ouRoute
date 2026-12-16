@@ -1581,40 +1581,82 @@ public partial class MainWindow : Window
         ShowThankYouEnvelope(outcome.ThankYouCustomMessage);
     }
 
-    private void ShowThankYouEnvelope(string? customMessage)
+    public void ShowThankYouEnvelope(string? customMessage, bool instantForPreview = false)
     {
         EnvelopeBodyText.Text = string.IsNullOrWhiteSpace(customMessage)
             ? LicenseCodec.DefaultThankYouBody
             : customMessage;
 
         EnvelopeFlapScaleY.ScaleY = 1;
-        LetterSlideY.Y = 56;
-        EnvelopeLetterCard.Opacity = 0;
-        ThankYouEnvelopeOverlay.Opacity = 0;
+        EnvelopeSealBadge.Opacity = 1;
+        OpenEnvelopeBtn.IsEnabled = true;
+
+        ClosedEnvelopeStage.Visibility = Visibility.Visible;
+        ClosedEnvelopeStage.Opacity = instantForPreview ? 1 : 0;
+        ClosedEnvelopeY.Y = instantForPreview ? 0 : 32;
+        ClosedEnvelopeScale.ScaleX = instantForPreview ? 1 : 0.92;
+        ClosedEnvelopeScale.ScaleY = instantForPreview ? 1 : 0.92;
+
+        OpenedLetterStage.Visibility = Visibility.Collapsed;
+        OpenedLetterStage.Opacity = 0;
+        LetterSlideY.Y = 28;
+
+        ThankYouEnvelopeOverlay.Opacity = instantForPreview ? 1 : 0;
         ThankYouEnvelopeOverlay.Visibility = Visibility.Visible;
 
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240));
-        ThankYouEnvelopeOverlay.BeginAnimation(OpacityProperty, fadeIn);
-
-        var flapAnim = new DoubleAnimation(1, -0.85, TimeSpan.FromMilliseconds(360))
+        if (instantForPreview || !SystemParameters.ClientAreaAnimation)
         {
-            BeginTime = TimeSpan.FromMilliseconds(220),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-        };
-        EnvelopeFlapScaleY.BeginAnimation(ScaleTransform.ScaleYProperty, flapAnim);
+            ClosedEnvelopeStage.Opacity = 1;
+            ClosedEnvelopeY.Y = 0;
+            ClosedEnvelopeScale.ScaleX = 1;
+            ClosedEnvelopeScale.ScaleY = 1;
+            ThankYouEnvelopeOverlay.Opacity = 1;
+            return;
+        }
 
-        var slideAnim = new DoubleAnimation(56, 0, TimeSpan.FromMilliseconds(400))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(420),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        LetterSlideY.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ThankYouEnvelopeOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        ClosedEnvelopeStage.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+        ClosedEnvelopeY.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(32, 0, TimeSpan.FromMilliseconds(280)) { EasingFunction = ease });
+        ClosedEnvelopeScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.92, 1, TimeSpan.FromMilliseconds(280)) { EasingFunction = ease });
+        ClosedEnvelopeScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.92, 1, TimeSpan.FromMilliseconds(280)) { EasingFunction = ease });
+    }
 
-        var cardFade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320))
+    public async void OpenEnvelopeButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenEnvelopeBtn.IsEnabled = false;
+
+        if (SystemParameters.ClientAreaAnimation)
         {
-            BeginTime = TimeSpan.FromMilliseconds(420)
-        };
-        EnvelopeLetterCard.BeginAnimation(OpacityProperty, cardFade);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            EnvelopeSealBadge.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(140)));
+            EnvelopeFlapScaleY.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, -0.55, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+            await Task.Delay(220);
+
+            ClosedEnvelopeStage.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180)));
+            ClosedEnvelopeY.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 18, TimeSpan.FromMilliseconds(180)));
+            await Task.Delay(180);
+        }
+
+        ClosedEnvelopeStage.Visibility = Visibility.Collapsed;
+        ShowOpenedLetterStage(instant: !SystemParameters.ClientAreaAnimation);
+    }
+
+    public void ShowOpenedLetterStage(bool instant = false)
+    {
+        ClosedEnvelopeStage.Visibility = Visibility.Collapsed;
+        OpenedLetterStage.Visibility = Visibility.Visible;
+
+        if (instant)
+        {
+            OpenedLetterStage.Opacity = 1;
+            LetterSlideY.Y = 0;
+            return;
+        }
+
+        var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+        OpenedLetterStage.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = easeOut });
+        LetterSlideY.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(28, 0, TimeSpan.FromMilliseconds(280)) { EasingFunction = easeOut });
     }
 
     private void CloseEnvelopeOverlay_Click(object sender, RoutedEventArgs e)
