@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#0B0B0E" stroke="#2A2A35" stroke-width="5"/>
+  <!-- Shackle (open/unlocked stealth bypass) -->
+  <path d="M90 106 V78 C90 54, 166 54, 166 78 V90" stroke="#C4B5FD" stroke-width="16" stroke-linecap="round"/>
+  <!-- Lock body -->
+  <rect x="66" y="106" width="124" height="100" rx="22" fill="#181820" stroke="#A78BFA" stroke-width="10"/>
+  <!-- Minimalist Key / Keyhole -->
+  <circle cx="128" cy="146" r="14" fill="#F4F4F5"/>
+  <path d="M128 158 V182 M128 172 H140" stroke="#F4F4F5" stroke-width="10" stroke-linecap="round"/>
+</svg>

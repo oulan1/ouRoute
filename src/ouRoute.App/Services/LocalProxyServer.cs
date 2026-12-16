@@ -48,7 +48,7 @@ public sealed class LocalProxyServer : IDisposable
         ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
 
         _ = AcceptLoopAsync(_listener, _cts.Token);
-        _logger.Info($"Локальный прокси-мост запущен на 127.0.0.1:{ListenPort} -> {upstream.Name} ({upstream.PrimaryProtocolLabel}).");
+        _logger.Info($"Локальный прокси-мост запущен -> {upstream.Name} ({upstream.PrimaryProtocolLabel}).");
     }
 
     public void Stop()

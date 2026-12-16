@@ -8,9 +8,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>12</LangVersion>
-    <ApplicationIcon>..\..\assets\ouRoute.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\assets\ouSetup.ico</ApplicationIcon>
     <AssemblyName>ouRoute-Setup</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Company>ouForge</Company>
     <Product>ouRoute Setup</Product>
   </PropertyGroup>

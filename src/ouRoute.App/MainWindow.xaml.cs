@@ -18,6 +18,8 @@ using Forms = System.Windows.Forms;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
 
 namespace ouRoute.App;
 
@@ -39,6 +41,8 @@ public partial class MainWindow : Window
     private List<DpiStrategy> _freeStrategies = [];
     private List<ProxyServerEntry> _proxies = [];
     private readonly Dictionary<string, int?> _proxyLatencies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedStrategyIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedServiceIds = new(StringComparer.OrdinalIgnoreCase);
 
     private bool _isConnected;
     private bool _isBusyConnecting;
@@ -50,7 +54,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _deepCheckCts;
     private ReleaseUpdateInfo? _pendingUpdate;
 
-    private enum NavPage { Home = 0, Proxies = 1, Settings = 2 }
+    private enum NavPage { Home = 0, Services = 1, Settings = 2 }
     private NavPage _activePage = NavPage.Home;
 
     public MainWindow(
@@ -75,6 +79,7 @@ public partial class MainWindow : Window
 
         InitializeComponent();
 
+        _logger.IsEnabled = _store.Settings.EnableDiagnosticsLog;
         _logger.Updated += () => Dispatcher.BeginInvoke(RefreshDiagnosticsText);
         _engine.ProcessExitedUnexpectedly += msg => Dispatcher.BeginInvoke(() =>
         {
@@ -141,10 +146,7 @@ public partial class MainWindow : Window
             };
             _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTrayOrActivate);
         }
-        catch
-        {
-            // Non-fatal if tray initialization fails
-        }
+        catch { }
     }
 
     private void LoadInitialUiState()
@@ -157,15 +159,20 @@ public partial class MainWindow : Window
         GameFilterSwitch.IsChecked = _store.Settings.GameFilterEnabled;
         ProxyAllSwitch.IsChecked = _store.Settings.ProxyAllBrowserTraffic;
         StartMinimizedSwitch.IsChecked = _store.Settings.StartMinimizedToTray;
+        ShowTrafficSwitch.IsChecked = _store.Settings.ShowTrafficAnalytics;
+        EnableLogSwitch.IsChecked = _store.Settings.EnableDiagnosticsLog;
         AutostartSwitch.IsChecked = TaskSchedulerService.IsAutostartEnabled();
 
+        UpdateOptionalPanelsVisibility();
         UpdateModeButtons();
         UpdateIpSetButtons();
         UpdateThemeButtons();
         UpdateSubscriptionUi();
         LoadCustomListTab(0);
         RebuildStrategiesList();
-        RebuildProxiesList();
+        RebuildHomeProxiesList();
+        RebuildServicesView();
+        UpdateHomeModeLayout();
         RefreshListsFooter();
         RefreshAnalyticsUi();
         SelectNavPage(NavPage.Home);
@@ -174,14 +181,12 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        // Background sync + release check
         _ = Task.Run(async () =>
         {
             await SyncAllFromGitHubAsync(silent: true);
             await CheckReleaseUpdatesAsync();
         });
 
-        // Auto-reconnect on Windows autostart if bypass was active before shutdown
         if (_startedFromAutostart && _store.Settings.WasBypassActiveBeforeShutdown)
         {
             _logger.Info("Автозапуск: восстановление последнего активного подключения...");
@@ -264,7 +269,6 @@ public partial class MainWindow : Window
             };
             UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
 
-            // Trigger deferred Pro start ONLY after confirmed HTTP success on Pro features
             if (_subscription.State.Status == SubscriptionStatus.PendingActivation &&
                 (mode is ConnectionMode.Proxy or ConnectionMode.Smart || strategy?.IsPro == true))
             {
@@ -381,12 +385,16 @@ public partial class MainWindow : Window
 
     #endregion
 
-    #region Strategies & Modes
+    #region Strategies, Modes & Home Proxy Picker
 
     private IReadOnlyList<DpiStrategy> GetAllAvailableStrategies()
     {
         if (_subscription.State.HasProAccess && _subscription.DecryptedProStrategies.Count > 0)
+        {
+            if (_store.Settings.Mode == ConnectionMode.Smart)
+                return _subscription.DecryptedProStrategies.Concat(_freeStrategies).ToList();
             return _freeStrategies.Concat(_subscription.DecryptedProStrategies).ToList();
+        }
         return _freeStrategies;
     }
 
@@ -397,65 +405,84 @@ public partial class MainWindow : Window
             ?? all.FirstOrDefault();
     }
 
+    private void UpdateHomeModeLayout()
+    {
+        var mode = _store.Settings.Mode;
+        bool showProxy = mode is ConnectionMode.Proxy or ConnectionMode.Smart;
+        bool showStrategies = mode is ConnectionMode.Dpi or ConnectionMode.Smart;
+
+        HomeProxyCard.Visibility = showProxy ? Visibility.Visible : Visibility.Collapsed;
+        HomeStrategiesCard.Visibility = showStrategies ? Visibility.Visible : Visibility.Collapsed;
+        StrategiesHeaderLabel.Text = mode == ConnectionMode.Smart ? "Профиль обхода (Smart)" : "Профиль обхода";
+    }
+
     private void RebuildStrategiesList()
     {
         _suppressSelectionEvents = true;
         StrategiesListBox.Items.Clear();
 
-        foreach (var s in _freeStrategies)
-            StrategiesListBox.Items.Add(CreateStrategyItem(s));
-
-        if (_subscription.State.HasProAccess)
+        if (_store.Settings.Mode == ConnectionMode.Smart && _subscription.State.HasProAccess)
         {
             foreach (var p in _subscription.DecryptedProStrategies)
                 StrategiesListBox.Items.Add(CreateStrategyItem(p));
+            foreach (var s in _freeStrategies)
+                StrategiesListBox.Items.Add(CreateStrategyItem(s));
         }
         else
         {
-            // Locked Pro entry item
-            var lockedItem = new ListBoxItem { Tag = "LOCKED_PRO", Cursor = System.Windows.Input.Cursors.Hand };
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            foreach (var s in _freeStrategies)
+                StrategiesListBox.Items.Add(CreateStrategyItem(s));
 
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock
+            if (_subscription.State.HasProAccess)
             {
-                Text = "Эксклюзивные Pro-стратегии",
-                FontSize = 12.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
-            });
-            stack.Children.Add(new TextBlock
+                foreach (var p in _subscription.DecryptedProStrategies)
+                    StrategiesListBox.Items.Add(CreateStrategyItem(p));
+            }
+            else
             {
-                Text = "Нажмите, чтобы открыть доступ к Pro",
-                FontSize = 11,
-                Foreground = (Brush)FindResource("MdMutedBrush")
-            });
-            grid.Children.Add(stack);
+                var lockedItem = new ListBoxItem { Tag = "LOCKED_PRO", Cursor = System.Windows.Input.Cursors.Hand };
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var badge = new Border
-            {
-                Background = (Brush)FindResource("MdPrimaryContainerBrush"),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(7, 2, 7, 2),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            badge.Child = new TextBlock
-            {
-                Text = "PRO",
-                FontSize = 10,
-                FontWeight = FontWeights.Bold,
-                Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
-            };
-            Grid.SetColumn(badge, 1);
-            grid.Children.Add(badge);
+                var stack = new StackPanel();
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "Эксклюзивные Pro-стратегии",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
+                });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "Нажмите, чтобы открыть доступ к Pro",
+                    FontSize = 11,
+                    Foreground = (Brush)FindResource("MdMutedBrush")
+                });
+                grid.Children.Add(stack);
 
-            lockedItem.Content = grid;
-            StrategiesListBox.Items.Add(lockedItem);
+                var badge = new Border
+                {
+                    Background = (Brush)FindResource("MdPrimaryContainerBrush"),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(7, 2, 7, 2),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                badge.Child = new TextBlock
+                {
+                    Text = "PRO",
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
+                };
+                Grid.SetColumn(badge, 1);
+                grid.Children.Add(badge);
+
+                lockedItem.Content = grid;
+                StrategiesListBox.Items.Add(lockedItem);
+            }
         }
 
-        // Restore selection
         foreach (ListBoxItem item in StrategiesListBox.Items)
         {
             if (item.Tag is DpiStrategy strat && string.Equals(strat.Id, _store.Settings.SelectedStrategyId, StringComparison.OrdinalIgnoreCase))
@@ -473,15 +500,18 @@ public partial class MainWindow : Window
     private ListBoxItem CreateStrategyItem(DpiStrategy strat)
     {
         var item = new ListBoxItem { Tag = strat, Cursor = System.Windows.Input.Cursors.Hand };
+        bool isExpanded = _expandedStrategyIds.Contains(strat.Id);
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var outer = new StackPanel();
 
-        // Colored Deep Check Indicator Dot
+        var topRow = new Grid();
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
         _store.Settings.DeepCheckResults.TryGetValue(strat.Id, out var checkRes);
-        var (dotFill, dotStroke, dotTip) = GetDeepCheckVisual(checkRes);
+        var (dotFill, dotStroke, checkSummary) = GetDeepCheckVisual(checkRes);
 
         var dot = new Ellipse
         {
@@ -491,11 +521,10 @@ public partial class MainWindow : Window
             Stroke = dotStroke,
             StrokeThickness = 1,
             Margin = new Thickness(0, 0, 10, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = dotTip
+            VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(dot, 0);
-        grid.Children.Add(dot);
+        topRow.Children.Add(dot);
 
         var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(new TextBlock
@@ -510,13 +539,13 @@ public partial class MainWindow : Window
         {
             titleStack.Children.Add(new TextBlock
             {
-                Text = checkRes.Errors == 0 ? "0 ошибок" : $"{checkRes.Errors} ош. из {checkRes.TotalChecks}",
+                Text = checkRes.Errors == 0 ? "0 ошибок (всё работает)" : $"{checkRes.Errors} ош. из {checkRes.TotalChecks}",
                 FontSize = 11,
                 Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
             });
         }
         Grid.SetColumn(titleStack, 1);
-        grid.Children.Add(titleStack);
+        topRow.Children.Add(titleStack);
 
         if (strat.IsPro)
         {
@@ -525,7 +554,7 @@ public partial class MainWindow : Window
                 Background = (Brush)FindResource("MdPrimaryContainerBrush"),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(6, 2, 6, 2),
-                Margin = new Thickness(8, 0, 0, 0),
+                Margin = new Thickness(6, 0, 4, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
             proBadge.Child = new TextBlock
@@ -536,18 +565,102 @@ public partial class MainWindow : Window
                 Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
             };
             Grid.SetColumn(proBadge, 2);
-            grid.Children.Add(proBadge);
+            topRow.Children.Add(proBadge);
         }
 
-        item.ToolTip = string.IsNullOrWhiteSpace(strat.Description) ? dotTip : $"{strat.Description}\n{dotTip}";
-        item.Content = grid;
+        // Expand/collapse chevron button (no white tooltip!)
+        var chevronBtn = new System.Windows.Controls.Button
+        {
+            Style = (Style)FindResource("MdIconButton"),
+            Width = 26,
+            Height = 26,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var chevronPath = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M5,8 L10,13 L15,8"),
+            Stroke = (Brush)FindResource("MdOnSurfaceVariantBrush"),
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 20,
+            Height = 20,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new RotateTransform(isExpanded ? 180 : 0)
+        };
+        chevronBtn.Content = chevronPath;
+        Grid.SetColumn(chevronBtn, 3);
+        topRow.Children.Add(chevronBtn);
+
+        outer.Children.Add(topRow);
+
+        var detailsPanel = new Border
+        {
+            Margin = new Thickness(20, 8, 4, 2),
+            Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)FindResource("MdSurfaceLowBrush"),
+            BorderBrush = (Brush)FindResource("MdOutlineVariantBrush"),
+            BorderThickness = new Thickness(1),
+            Visibility = isExpanded ? Visibility.Visible : Visibility.Collapsed
+        };
+        var detailsStack = new StackPanel();
+        detailsStack.Children.Add(new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(strat.Description) ? "Профиль обхода DPI" : strat.Description,
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush"),
+            TextWrapping = TextWrapping.Wrap
+        });
+        detailsStack.Children.Add(new TextBlock
+        {
+            Text = $"Статус проверки: {checkSummary}",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("MdMutedBrush"),
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+        detailsPanel.Child = detailsStack;
+        outer.Children.Add(detailsPanel);
+
+        chevronBtn.Click += (_, args) =>
+        {
+            args.Handled = true;
+            bool nowExpanded;
+            if (_expandedStrategyIds.Contains(strat.Id))
+            {
+                _expandedStrategyIds.Remove(strat.Id);
+                nowExpanded = false;
+            }
+            else
+            {
+                _expandedStrategyIds.Add(strat.Id);
+                nowExpanded = true;
+            }
+
+            detailsPanel.Visibility = nowExpanded ? Visibility.Visible : Visibility.Collapsed;
+            if (chevronPath.RenderTransform is RotateTransform rt && SystemParameters.ClientAreaAnimation)
+            {
+                rt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(nowExpanded ? 180 : 0, TimeSpan.FromMilliseconds(180))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+            }
+            else if (chevronPath.RenderTransform is RotateTransform rt2)
+            {
+                rt2.Angle = nowExpanded ? 180 : 0;
+            }
+        };
+
+        item.Content = outer;
         return item;
     }
 
-    private (Brush Fill, Brush Stroke, string Tooltip) GetDeepCheckVisual(DeepCheckResult? res)
+    private (Brush Fill, Brush Stroke, string Summary) GetDeepCheckVisual(DeepCheckResult? res)
     {
         if (res is null)
-            return ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "Глубокая проверка ещё не запускалась");
+            return ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "ещё не запускалась");
 
         return res.Severity switch
         {
@@ -556,7 +669,7 @@ public partial class MainWindow : Window
             DeepCheckSeverity.Orange => (new SolidColorBrush(Color.FromRgb(0xF9, 0x73, 0x16)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}"),
             DeepCheckSeverity.Red => (new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}"),
             DeepCheckSeverity.Black => (new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)), (Brush)FindResource("MdBlackDotStrokeBrush"), $"{res.Errors} ош. из {res.TotalChecks}"),
-            _ => ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "Не проверено")
+            _ => ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "не проверено")
         };
     }
 
@@ -598,6 +711,10 @@ public partial class MainWindow : Window
         _store.Settings.Mode = next;
         _store.SaveSettings();
         UpdateModeButtons();
+        UpdateHomeModeLayout();
+        RebuildStrategiesList();
+        RebuildHomeProxiesList();
+        ApplyWindowAdaptiveLayout();
 
         if (_isConnected)
         {
@@ -617,10 +734,6 @@ public partial class MainWindow : Window
         StyleSegmentedButton(ModeSmartBtn, _store.Settings.Mode == ConnectionMode.Smart);
     }
 
-    #endregion
-
-    #region Proxies
-
     private ProxyServerEntry? GetOrFallbackProxyServer()
     {
         if (_proxies.Count == 0) return null;
@@ -628,28 +741,24 @@ public partial class MainWindow : Window
         var selected = _proxies.FirstOrDefault(p => string.Equals(p.Id, _store.Settings.SelectedServerId, StringComparison.OrdinalIgnoreCase));
         if (selected is not null) return selected;
 
-        // Auto-switch to first available if previous server was removed from proxies.enc
         var fallback = _proxies[0];
         if (!string.IsNullOrWhiteSpace(_store.Settings.SelectedServerId))
-            _logger.Warn($"Прежний сервер ({_store.Settings.SelectedServerId}) удалён на сервере; выполнено автопереключение на {fallback.Name}.");
+            _logger.Warn($"Прежний сервер удалён; выполнено автопереключение на {fallback.Name}.");
 
         _store.Settings.SelectedServerId = fallback.Id;
         _store.SaveSettings();
         return fallback;
     }
 
-    private void RebuildProxiesList()
+    private void RebuildHomeProxiesList()
     {
         bool hasPro = _subscription.State.HasProAccess;
-        ProxiesLockedCard.Visibility = hasPro ? Visibility.Collapsed : Visibility.Visible;
-        ProxiesListBox.Visibility = hasPro ? Visibility.Visible : Visibility.Collapsed;
         RefreshPingBtn.IsEnabled = hasPro;
-
         if (!hasPro) return;
 
         var activeProxy = GetOrFallbackProxyServer();
         _suppressSelectionEvents = true;
-        ProxiesListBox.Items.Clear();
+        HomeProxiesListBox.Items.Clear();
 
         foreach (var srv in _proxies)
         {
@@ -658,20 +767,21 @@ public partial class MainWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            // Never expose host/IP/port in UI! Only country name + protocol label
             var left = new StackPanel();
             left.Children.Add(new TextBlock
             {
                 Text = srv.Name,
-                FontSize = 14,
+                FontSize = 13.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)FindResource("MdOnSurfaceBrush")
             });
             left.Children.Add(new TextBlock
             {
-                Text = $"{srv.PrimaryProtocolLabel} · {srv.EndpointSummary}",
-                FontSize = 11.5,
+                Text = $"Протокол: {srv.PrimaryProtocolLabel}",
+                FontSize = 11,
                 Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush"),
-                Margin = new Thickness(0, 2, 0, 0)
+                Margin = new Thickness(0, 1, 0, 0)
             });
             grid.Children.Add(left);
 
@@ -679,7 +789,7 @@ public partial class MainWindow : Window
             var pingText = new TextBlock
             {
                 Text = ms.HasValue ? $"{ms.Value} мс" : "—",
-                FontSize = 12.5,
+                FontSize = 12,
                 FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
                 Foreground = ms.HasValue ? (Brush)FindResource("MdSuccessBrush") : (Brush)FindResource("MdMutedBrush"),
                 VerticalAlignment = VerticalAlignment.Center
@@ -688,19 +798,19 @@ public partial class MainWindow : Window
             grid.Children.Add(pingText);
 
             item.Content = grid;
-            ProxiesListBox.Items.Add(item);
+            HomeProxiesListBox.Items.Add(item);
 
             if (activeProxy is not null && string.Equals(activeProxy.Id, srv.Id, StringComparison.OrdinalIgnoreCase))
-                ProxiesListBox.SelectedItem = item;
+                HomeProxiesListBox.SelectedItem = item;
         }
 
         _suppressSelectionEvents = false;
     }
 
-    private async void ProxiesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void HomeProxiesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionEvents) return;
-        if (ProxiesListBox.SelectedItem is not ListBoxItem item || item.Tag is not ProxyServerEntry srv) return;
+        if (HomeProxiesListBox.SelectedItem is not ListBoxItem item || item.Tag is not ProxyServerEntry srv) return;
 
         _store.Settings.SelectedServerId = srv.Id;
         _store.SaveSettings();
@@ -715,7 +825,7 @@ public partial class MainWindow : Window
     private async void RefreshPingButton_Click(object sender, RoutedEventArgs e)
     {
         RefreshPingBtn.IsEnabled = false;
-        RefreshPingBtn.Content = "Проверка...";
+        RefreshPingBtn.Content = "...";
         try
         {
             var tasks = _proxies.Select(async s =>
@@ -724,13 +834,366 @@ public partial class MainWindow : Window
                 _proxyLatencies[s.Id] = ms;
             });
             await Task.WhenAll(tasks);
-            RebuildProxiesList();
+            RebuildHomeProxiesList();
         }
         finally
         {
             RefreshPingBtn.IsEnabled = _subscription.State.HasProAccess;
-            RefreshPingBtn.Content = "Обновить пинг";
+            RefreshPingBtn.Content = "Пинг";
         }
+    }
+
+    #endregion
+
+    #region Services Tab (Bypassed Services + User Links)
+
+    private sealed record ServiceGroupDef(string Id, string Title, string ModeBadge, string IconPathData, Func<string, bool> Matcher);
+
+    private static readonly ServiceGroupDef[] KnownServiceGroups =
+    [
+        new("youtube", "YouTube", "DPI", "M3,6 C3,4.5 4.5,3 6,3 H14 C15.5,3 17,4.5 17,6 V14 C17,15.5 15.5,17 14,17 H6 C4.5,17 3,15.5 3,14 Z M8,7 L14,10 L8,13 Z",
+            d => d.Contains("youtube") || d.Contains("youtu.be") || d.Contains("ytimg") || d.Contains("googlevideo") || d.Contains("ggpht") || d.Contains("google.ru") || d.Contains("gstatic")),
+        new("discord", "Discord", "DPI", "M4,6 C7,4.5 13,4.5 16,6 L17,14 C14,16 12,15 10,15 C8,15 6,16 3,14 Z M7.5,10 A1,1 0 1,0 7.51,10 M12.5,10 A1,1 0 1,0 12.51,10",
+            d => d.Contains("discord") || d == "dis.gd" || d.Contains("betterttv") || d.Contains("frankerfacez") || d.Contains("ffzap") || d.Contains("7tv")),
+        new("x", "X (Twitter)", "DPI", "M4,4 L16,16 M16,4 L4,16",
+            d => d == "x.com" || d.EndsWith(".x.com") || d.Contains("twitter") || d.Contains("twimg") || d == "t.co" || d.Contains("tweetdeck")),
+        new("soundcloud", "SoundCloud", "DPI", "M3,13 A3,3 0 0,1 6,10 A4,4 0 0,1 14,9 A3,3 0 0,1 17,12 V14 H4 Z",
+            d => d.Contains("soundcloud") || d.Contains("sndcdn")),
+        new("cloudflare", "Cloudflare / ECH", "DPI", "M4,14 H15 A3,3 0 0,0 15,8 A4,4 0 0,0 7,7 A3,3 0 0,0 4,14 Z",
+            d => d.Contains("cloudflare") || d.Contains("encryptedsni")),
+        new("openai", "OpenAI / ChatGPT", "Proxy", "M10,3 L15,6 V14 L10,17 L5,14 V6 Z M10,7 A3,3 0 1,0 10,13 A3,3 0 1,0 10,7",
+            d => d.Contains("openai") || d.Contains("chatgpt") || d.Contains("oaistatic") || d.Contains("oaiusercontent")),
+        new("claude", "Claude / Anthropic", "Proxy", "M10,3 L17,16 H13 L10,10 L7,16 H3 Z",
+            d => d.Contains("claude") || d.Contains("anthropic")),
+        new("spotify", "Spotify", "Proxy", "M10,2 A8,8 0 1,0 10,18 A8,8 0 1,0 10,2 M6,8 C9,7 12,7.5 14.5,9 M6.5,11 C9,10.2 11.5,10.6 13.5,11.8",
+            d => d.Contains("spotify") || d.Contains("scdn.co")),
+        new("instagram", "Instagram / Threads", "Proxy", "M4,4 H16 V16 H4 Z M10,7 A3,3 0 1,0 10,13 A3,3 0 1,0 10,7 M14,6 V6.1",
+            d => d.Contains("instagram") || d.Contains("threads.net")),
+        new("ai_media", "Notion, AI и Медиа", "Proxy", "M4,4 H16 V16 H4 Z M7,8 H13 M7,12 H11",
+            d => d.Contains("notion") || d.Contains("canva") || d.Contains("figma") || d.Contains("gemini") || d.Contains("aistudio") || d.Contains("labs.google") || d.Contains("notebooklm") || d.Contains("midjourney") || d.Contains("perplexity") || d.Contains("cursor") || d.Contains("windsurf") || d.Contains("netflix") || d.Contains("reddit"))
+    ];
+
+    private void RebuildServicesView()
+    {
+        ServicesCardsPanel.Children.Clear();
+
+        var dpiBase = ReadCleanDomainList(SettingsStore.ReadCachedOrFallbackText(AppPaths.CachedListGeneralPath, "list-general.txt"))
+            .Concat(ReadCleanDomainList(SettingsStore.ReadCachedOrFallbackText(AppPaths.CachedListGooglePath, "list-google.txt")))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var proxyBase = ReadCleanDomainList(SettingsStore.ReadCachedOrFallbackText(AppPaths.CachedProxyDomainsPath, "proxy-domains.txt"));
+        var userDpi = File.Exists(AppPaths.CustomDpiDomainsPath) ? ReadCleanDomainList(File.ReadAllText(AppPaths.CustomDpiDomainsPath, Encoding.UTF8)) : [];
+        var userProxy = File.Exists(AppPaths.CustomProxyDomainsPath) ? ReadCleanDomainList(File.ReadAllText(AppPaths.CustomProxyDomainsPath, Encoding.UTF8)) : [];
+
+        // User-added custom lists first so user sees their additions immediately
+        ServicesCardsPanel.Children.Add(BuildServiceAccordionCard(
+            id: "user-dpi",
+            title: "Пользовательские ссылки (DPI / list-general)",
+            badge: "DPI · Свои",
+            iconData: "M10,3 V17 M3,10 H17",
+            domains: userDpi,
+            removablePath: AppPaths.CustomDpiDomainsPath));
+
+        ServicesCardsPanel.Children.Add(BuildServiceAccordionCard(
+            id: "user-proxy",
+            title: "Пользовательские ссылки (Proxy)",
+            badge: "Proxy · Свои",
+            iconData: "M10,2 A8,8 0 1,0 10,18 A8,8 0 1,0 10,2 M6,10 H14 M10,6 V14",
+            domains: userProxy,
+            removablePath: AppPaths.CustomProxyDomainsPath));
+
+        var allBase = dpiBase.Concat(proxyBase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in KnownServiceGroups)
+        {
+            var groupDomains = allBase.Where(d => group.Matcher(d.ToLowerInvariant())).ToList();
+            if (groupDomains.Count == 0) continue;
+            foreach (var d in groupDomains) matched.Add(d);
+
+            ServicesCardsPanel.Children.Add(BuildServiceAccordionCard(
+                id: group.Id,
+                title: group.Title,
+                badge: group.ModeBadge,
+                iconData: group.IconPathData,
+                domains: groupDomains,
+                removablePath: null));
+        }
+
+        var otherDomains = allBase.Where(d => !matched.Contains(d)).ToList();
+        if (otherDomains.Count > 0)
+        {
+            ServicesCardsPanel.Children.Add(BuildServiceAccordionCard(
+                id: "other-services",
+                title: "Прочие сервисы",
+                badge: "DPI / Proxy",
+                iconData: "M4,6 H16 M4,10 H16 M4,14 H16",
+                domains: otherDomains,
+                removablePath: null));
+        }
+    }
+
+    private Border BuildServiceAccordionCard(
+        string id,
+        string title,
+        string badge,
+        string iconData,
+        List<string> domains,
+        string? removablePath)
+    {
+        bool isExpanded = _expandedServiceIds.Contains(id);
+        var card = new Border
+        {
+            Style = (Style)FindResource("MdCard"),
+            Padding = new Thickness(14, 11, 14, 11),
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+
+        var root = new StackPanel();
+
+        var header = new Grid { Cursor = System.Windows.Input.Cursors.Hand, Background = Brushes.Transparent };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var iconBox = new Border
+        {
+            Width = 32,
+            Height = 32,
+            CornerRadius = new CornerRadius(9),
+            Background = (Brush)FindResource("MdPrimaryContainerBrush"),
+            Margin = new Thickness(0, 0, 10, 0)
+        };
+        iconBox.Child = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(iconData),
+            Stroke = (Brush)FindResource("MdOnPrimaryContainerBrush"),
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 18,
+            Height = 18,
+            Stretch = Stretch.Uniform
+        };
+        Grid.SetColumn(iconBox, 0);
+        header.Children.Add(iconBox);
+
+        var titleStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        titleStack.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold });
+        titleStack.Children.Add(new TextBlock
+        {
+            Text = domains.Count == 0 ? "Нет добавленных ссылок" : $"{domains.Count} ссылок",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("MdMutedBrush")
+        });
+        Grid.SetColumn(titleStack, 1);
+        header.Children.Add(titleStack);
+
+        var modePill = new Border
+        {
+            Background = (Brush)FindResource("MdSurfaceHighBrush"),
+            BorderBrush = (Brush)FindResource("MdOutlineVariantBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 3, 8, 3),
+            Margin = new Thickness(6, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        modePill.Child = new TextBlock { Text = badge, FontSize = 10.5, Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush") };
+        Grid.SetColumn(modePill, 2);
+        header.Children.Add(modePill);
+
+        var chevron = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M5,8 L10,13 L15,8"),
+            Stroke = (Brush)FindResource("MdOnSurfaceVariantBrush"),
+            StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Width = 20,
+            Height = 20,
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new RotateTransform(isExpanded ? 180 : 0)
+        };
+        Grid.SetColumn(chevron, 3);
+        header.Children.Add(chevron);
+
+        root.Children.Add(header);
+
+        var linksWrap = new Border
+        {
+            Margin = new Thickness(0, 10, 0, 0),
+            Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(10),
+            Background = (Brush)FindResource("MdSurfaceLowBrush"),
+            BorderBrush = (Brush)FindResource("MdOutlineVariantBrush"),
+            BorderThickness = new Thickness(1),
+            Visibility = isExpanded ? Visibility.Visible : Visibility.Collapsed
+        };
+
+        var linksStack = new StackPanel();
+        if (domains.Count == 0)
+        {
+            linksStack.Children.Add(new TextBlock
+            {
+                Text = "Добавьте свой домен через форму выше.",
+                FontSize = 11.5,
+                Foreground = (Brush)FindResource("MdMutedBrush")
+            });
+        }
+        else
+        {
+            foreach (string dom in domains)
+            {
+                var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                row.Children.Add(new TextBlock
+                {
+                    Text = dom,
+                    FontSize = 11.5,
+                    FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
+                    Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush"),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                if (removablePath is not null)
+                {
+                    var delBtn = new System.Windows.Controls.Button
+                    {
+                        Style = (Style)FindResource("MdIconButton"),
+                        Width = 22,
+                        Height = 22,
+                        Content = new System.Windows.Shapes.Path
+                        {
+                            Data = Geometry.Parse("M5,5 L13,13 M13,5 L5,13"),
+                            Stroke = (Brush)FindResource("MdMutedBrush"),
+                            StrokeThickness = 1.4,
+                            Width = 14,
+                            Height = 14
+                        }
+                    };
+                    string capturedDom = dom;
+                    delBtn.Click += (_, _) =>
+                    {
+                        RemoveDomainFromCustomFile(removablePath, capturedDom);
+                        RebuildServicesView();
+                        LoadCustomListTab(_selectedCustomListTab);
+                    };
+                    Grid.SetColumn(delBtn, 1);
+                    row.Children.Add(delBtn);
+                }
+
+                linksStack.Children.Add(row);
+            }
+        }
+
+        linksWrap.Child = linksStack;
+        root.Children.Add(linksWrap);
+
+        header.MouseLeftButtonUp += (_, _) =>
+        {
+            bool nowExpanded;
+            if (_expandedServiceIds.Contains(id))
+            {
+                _expandedServiceIds.Remove(id);
+                nowExpanded = false;
+            }
+            else
+            {
+                _expandedServiceIds.Add(id);
+                nowExpanded = true;
+            }
+            linksWrap.Visibility = nowExpanded ? Visibility.Visible : Visibility.Collapsed;
+            if (chevron.RenderTransform is RotateTransform rt && SystemParameters.ClientAreaAnimation)
+            {
+                rt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(nowExpanded ? 180 : 0, TimeSpan.FromMilliseconds(180))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+            }
+            else if (chevron.RenderTransform is RotateTransform rt2)
+            {
+                rt2.Angle = nowExpanded ? 180 : 0;
+            }
+        };
+
+        card.Child = root;
+        return card;
+    }
+
+    private void AddServiceDomainButton_Click(object sender, RoutedEventArgs e)
+    {
+        string raw = AddServiceDomainBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        string cleaned = ExtractCleanHost(raw);
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            System.Windows.MessageBox.Show("Введите корректный домен или URL (например: example.com).", "ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        bool toProxy = AddToProxyRadio.IsChecked == true;
+        string targetPath = toProxy ? AppPaths.CustomProxyDomainsPath : AppPaths.CustomDpiDomainsPath;
+        var existing = File.Exists(targetPath)
+            ? ReadCleanDomainList(File.ReadAllText(targetPath, Encoding.UTF8))
+            : [];
+
+        if (!existing.Contains(cleaned, StringComparer.OrdinalIgnoreCase))
+        {
+            File.AppendAllText(targetPath, Environment.NewLine + cleaned, new UTF8Encoding(false));
+            _expandedServiceIds.Add(toProxy ? "user-proxy" : "user-dpi");
+        }
+
+        AddServiceDomainBox.Text = string.Empty;
+        RebuildServicesView();
+        LoadCustomListTab(_selectedCustomListTab);
+
+        if (_isConnected && toProxy && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
+        {
+            var srv = GetOrFallbackProxyServer();
+            _pacServer.UpdatePacScript(_proxyServer.ListenPort, srv?.Host);
+        }
+    }
+
+    private static string ExtractCleanHost(string input)
+    {
+        string s = input.Trim();
+        if (!s.Contains("://", StringComparison.Ordinal))
+            s = "https://" + s;
+
+        if (Uri.TryCreate(s, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+            return uri.Host.Trim().TrimStart('.').ToLowerInvariant();
+
+        return input.Trim().TrimStart('.').ToLowerInvariant();
+    }
+
+    private static void RemoveDomainFromCustomFile(string path, string domain)
+    {
+        if (!File.Exists(path)) return;
+        var lines = File.ReadAllLines(path, Encoding.UTF8)
+            .Where(l => !string.Equals(l.Trim(), domain, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        File.WriteAllLines(path, lines, new UTF8Encoding(false));
+    }
+
+    private static List<string> ReadCleanDomainList(string raw)
+    {
+        var list = new List<string>();
+        foreach (string lineRaw in raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = lineRaw.Trim();
+            if (string.IsNullOrEmpty(line) || line.StartsWith('#')) continue;
+            if (string.Equals(line, "domain.example.abc", StringComparison.OrdinalIgnoreCase)) continue;
+            list.Add(line);
+        }
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     #endregion
@@ -745,8 +1208,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        bool wasConnected = _isConnected;
-        if (wasConnected) await DisconnectAsync();
+        if (_isConnected) await DisconnectAsync();
 
         _deepCheckCts = new CancellationTokenSource();
         AutoSelectBtn.Content = "Стоп";
@@ -852,9 +1314,11 @@ public partial class MainWindow : Window
 
             GetOrFallbackProxyServer();
             RebuildStrategiesList();
-            RebuildProxiesList();
+            RebuildHomeProxiesList();
+            RebuildServicesView();
             UpdateSubscriptionUi();
             UpdateModeButtons();
+            UpdateHomeModeLayout();
             RefreshListsFooter();
         });
         if (!silent)
@@ -875,7 +1339,7 @@ public partial class MainWindow : Window
 
     private async Task CheckReleaseUpdatesAsync()
     {
-        string currentVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+        string currentVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.1";
         var update = await _syncService.CheckForUpdateAsync(currentVer);
         if (update is null) return;
 
@@ -1072,9 +1536,10 @@ public partial class MainWindow : Window
         ActivateKeyOverlay.Visibility = Visibility.Collapsed;
         _proxies = _subscription.DecryptedProxies.ToList();
         RebuildStrategiesList();
-        RebuildProxiesList();
+        RebuildHomeProxiesList();
         UpdateSubscriptionUi();
         UpdateModeButtons();
+        UpdateHomeModeLayout();
 
         ShowThankYouEnvelope(outcome.ThankYouCustomMessage);
     }
@@ -1122,14 +1587,22 @@ public partial class MainWindow : Window
 
     #endregion
 
-    #region Settings, Custom Lists, Analytics & Diagnostics
+    #region Settings, Custom Lists, Animated Analytics Charts & Diagnostics
 
     private async void SettingSwitch_Changed(object sender, RoutedEventArgs e)
     {
         _store.Settings.GameFilterEnabled = GameFilterSwitch.IsChecked == true;
         _store.Settings.ProxyAllBrowserTraffic = ProxyAllSwitch.IsChecked == true;
         _store.Settings.StartMinimizedToTray = StartMinimizedSwitch.IsChecked == true;
+        _store.Settings.ShowTrafficAnalytics = ShowTrafficSwitch.IsChecked == true;
+        _store.Settings.EnableDiagnosticsLog = EnableLogSwitch.IsChecked == true;
         _store.SaveSettings();
+
+        _logger.IsEnabled = _store.Settings.EnableDiagnosticsLog;
+        if (!_store.Settings.EnableDiagnosticsLog)
+            _logger.Clear();
+
+        UpdateOptionalPanelsVisibility();
 
         if (_isConnected && sender == ProxyAllSwitch && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
@@ -1141,6 +1614,15 @@ public partial class MainWindow : Window
             await DisconnectAsync();
             await ConnectAsync();
         }
+    }
+
+    private void UpdateOptionalPanelsVisibility()
+    {
+        AnalyticsCard.Visibility = _store.Settings.ShowTrafficAnalytics ? Visibility.Visible : Visibility.Collapsed;
+        DiagnosticsCard.Visibility = _store.Settings.EnableDiagnosticsLog ? Visibility.Visible : Visibility.Collapsed;
+        AnalyticsExpandedCharts.Visibility = _store.Settings.ShowTrafficAnalytics && WindowState == WindowState.Maximized
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void AutostartSwitch_Click(object sender, RoutedEventArgs e)
@@ -1182,9 +1664,11 @@ public partial class MainWindow : Window
         ThemeService.ApplyTheme(_store.Settings.Theme, this);
         UpdateThemeButtons();
         RebuildStrategiesList();
-        RebuildProxiesList();
+        RebuildHomeProxiesList();
+        RebuildServicesView();
         UpdateModeButtons();
         UpdateIpSetButtons();
+        RefreshAnalyticsUi();
     }
 
     private void UpdateThemeButtons()
@@ -1215,6 +1699,7 @@ public partial class MainWindow : Window
     {
         string path = GetCustomListPath(_selectedCustomListTab);
         File.WriteAllText(path, CustomListEditorBox.Text, new UTF8Encoding(false));
+        RebuildServicesView();
 
         if (_isConnected && _selectedCustomListTab == 1 && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
@@ -1237,21 +1722,126 @@ public partial class MainWindow : Window
 
     private void OnAnalyticsTick()
     {
-        _analytics.Tick(_store.Settings.Mode, _isConnected);
+        _analytics.Tick(_store.Settings.Mode, _isConnected, _store.Settings.ShowTrafficAnalytics);
         if (_isConnected)
             SessionTimerText.Text = AnalyticsService.FormatDuration(_analytics.CurrentSessionDuration);
 
-        if (_activePage == NavPage.Settings)
+        if (_activePage == NavPage.Settings && _store.Settings.ShowTrafficAnalytics)
             RefreshAnalyticsUi();
     }
 
     private void RefreshAnalyticsUi()
     {
+        if (!_store.Settings.ShowTrafficAnalytics)
+            return;
+
         StatSessionTimeText.Text = AnalyticsService.FormatDuration(_analytics.CurrentSessionDuration);
         StatTotalTimeText.Text = AnalyticsService.FormatDuration(TimeSpan.FromSeconds(_store.Analytics.TotalConnectedSeconds));
-        StatRxText.Text = AnalyticsService.FormatBytes(_store.Analytics.TotalBytesReceived);
-        StatTxText.Text = AnalyticsService.FormatBytes(_store.Analytics.TotalBytesSent);
+
+        long rx = _store.Analytics.TotalBytesReceived;
+        long tx = _store.Analytics.TotalBytesSent;
+        StatRxText.Text = AnalyticsService.FormatBytes(rx);
+        StatTxText.Text = AnalyticsService.FormatBytes(tx);
         StatConnsText.Text = _store.Analytics.TotalBypassedConnections.ToString();
+
+        double total = Math.Max(1.0, rx + tx);
+        double rxShare = rx + tx == 0 ? 0.5 : Math.Clamp(rx / total, 0.05, 0.95);
+        RatioRxCol.Width = new GridLength(rxShare, GridUnitType.Star);
+        RatioTxCol.Width = new GridLength(1.0 - rxShare, GridUnitType.Star);
+
+        if (WindowState == WindowState.Maximized)
+        {
+            AnalyticsExpandedCharts.Visibility = Visibility.Visible;
+            RenderTrafficBars();
+            RenderDonutChart(rxShare);
+        }
+        else
+        {
+            AnalyticsExpandedCharts.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RenderTrafficBars()
+    {
+        TrafficBarsGrid.Children.Clear();
+        TrafficBarsGrid.ColumnDefinitions.Clear();
+
+        var samples = _analytics.RecentSamples;
+        int count = 12;
+        long maxDelta = samples.Count > 0
+            ? Math.Max(1024, samples.Max(s => Math.Max(s.RxDelta, s.TxDelta)))
+            : 1024;
+
+        for (int i = 0; i < count; i++)
+        {
+            TrafficBarsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            int sampleIdx = i - (count - samples.Count);
+            var sample = sampleIdx >= 0 ? samples[sampleIdx] : new TrafficSample(0, 0);
+
+            double rxH = Math.Max(4, 114.0 * sample.RxDelta / maxDelta);
+            double txH = Math.Max(4, 114.0 * sample.TxDelta / maxDelta);
+
+            var pair = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom
+            };
+
+            var rxBar = new Border
+            {
+                Width = 8,
+                Height = rxH,
+                CornerRadius = new CornerRadius(4, 4, 2, 2),
+                Background = (Brush)FindResource("MdPrimaryBrush"),
+                Margin = new Thickness(0, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Bottom
+            };
+            var txBar = new Border
+            {
+                Width = 8,
+                Height = txH,
+                CornerRadius = new CornerRadius(4, 4, 2, 2),
+                Background = (Brush)FindResource("MdSuccessBrush"),
+                VerticalAlignment = VerticalAlignment.Bottom
+            };
+
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                rxBar.BeginAnimation(HeightProperty, new DoubleAnimation(4, rxH, TimeSpan.FromMilliseconds(260))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+                txBar.BeginAnimation(HeightProperty, new DoubleAnimation(4, txH, TimeSpan.FromMilliseconds(260))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+            }
+
+            pair.Children.Add(rxBar);
+            pair.Children.Add(txBar);
+            Grid.SetColumn(pair, i);
+            TrafficBarsGrid.Children.Add(pair);
+        }
+    }
+
+    private void RenderDonutChart(double rxShare)
+    {
+        double pct = Math.Clamp(rxShare, 0.01, 0.99);
+        DonutPercentText.Text = $"{(int)Math.Round(pct * 100)}%";
+
+        const double cx = 60, cy = 60, r = 53;
+        double startAngle = -Math.PI / 2;
+        double sweep = pct * 2 * Math.PI;
+        double endAngle = startAngle + sweep;
+
+        var startPt = new Point(cx + r * Math.Cos(startAngle), cy + r * Math.Sin(startAngle));
+        var endPt = new Point(cx + r * Math.Cos(endAngle), cy + r * Math.Sin(endAngle));
+
+        var seg = new ArcSegment(endPt, new Size(r, r), 0, sweep > Math.PI, SweepDirection.Clockwise, true);
+        var fig = new PathFigure(startPt, [seg], false);
+        DonutRxArcPath.Data = new PathGeometry([fig]);
     }
 
     private void RefreshDiagnosticsText()
@@ -1282,27 +1872,29 @@ public partial class MainWindow : Window
         _activePage = page;
 
         HomeView.Visibility = page == NavPage.Home ? Visibility.Visible : Visibility.Collapsed;
-        ProxiesView.Visibility = page == NavPage.Proxies ? Visibility.Visible : Visibility.Collapsed;
+        ServicesView.Visibility = page == NavPage.Services ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = page == NavPage.Settings ? Visibility.Visible : Visibility.Collapsed;
 
         StyleNavButton(NavHomeBtn, page == NavPage.Home);
-        StyleNavButton(NavProxyBtn, page == NavPage.Proxies);
+        StyleNavButton(NavServicesBtn, page == NavPage.Services);
         StyleNavButton(NavSettingsBtn, page == NavPage.Settings);
 
-        if (page == NavPage.Settings)
+        if (page == NavPage.Services)
+            RebuildServicesView();
+        else if (page == NavPage.Settings)
             RefreshAnalyticsUi();
 
         if (SystemParameters.ClientAreaAnimation)
         {
             UIElement activeEl = page switch
             {
-                NavPage.Proxies => ProxiesView,
+                NavPage.Services => ServicesView,
                 NavPage.Settings => SettingsView,
                 _ => HomeView
             };
             TranslateTransform activeTrans = page switch
             {
-                NavPage.Proxies => ProxiesViewTrans,
+                NavPage.Services => ServicesViewTrans,
                 NavPage.Settings => SettingsViewTrans,
                 _ => HomeViewTrans
             };
@@ -1322,7 +1914,7 @@ public partial class MainWindow : Window
 
         RailHeaderLabel.Visibility = vis;
         NavHomeLabel.Visibility = vis;
-        NavProxyLabel.Visibility = vis;
+        NavServicesLabel.Visibility = vis;
         NavSettingsLabel.Visibility = vis;
 
         var anim = new DoubleAnimation(targetWidth, TimeSpan.FromMilliseconds(180))
@@ -1334,14 +1926,21 @@ public partial class MainWindow : Window
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
+        ApplyWindowAdaptiveLayout();
+        UpdateOptionalPanelsVisibility();
+        RefreshAnalyticsUi();
+    }
+
+    private void ApplyWindowAdaptiveLayout()
+    {
         bool maximized = WindowState == WindowState.Maximized;
         if (maximized)
         {
             HomeRightCol.Width = new GridLength(1.15, GridUnitType.Star);
-            Grid.SetColumn(HomeStrategiesCard, 1);
-            Grid.SetRow(HomeStrategiesCard, 0);
-            Grid.SetRowSpan(HomeStrategiesCard, 2);
-            HomeStrategiesCard.Margin = new Thickness(14, 0, 0, 0);
+            Grid.SetColumn(HomeCenterPanel, 1);
+            Grid.SetRow(HomeCenterPanel, 0);
+            Grid.SetRowSpan(HomeCenterPanel, 2);
+            HomeCenterPanel.Margin = new Thickness(14, 0, 0, 0);
 
             Grid.SetColumn(HomeFooterBar, 1);
             Grid.SetRow(HomeFooterBar, 2);
@@ -1351,10 +1950,10 @@ public partial class MainWindow : Window
         else
         {
             HomeRightCol.Width = new GridLength(0);
-            Grid.SetColumn(HomeStrategiesCard, 0);
-            Grid.SetRow(HomeStrategiesCard, 1);
-            Grid.SetRowSpan(HomeStrategiesCard, 1);
-            HomeStrategiesCard.Margin = new Thickness(0, 12, 0, 0);
+            Grid.SetColumn(HomeCenterPanel, 0);
+            Grid.SetRow(HomeCenterPanel, 1);
+            Grid.SetRowSpan(HomeCenterPanel, 1);
+            HomeCenterPanel.Margin = new Thickness(0, 12, 0, 0);
 
             Grid.SetColumn(HomeFooterBar, 0);
             Grid.SetRow(HomeFooterBar, 2);

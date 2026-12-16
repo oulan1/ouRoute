@@ -3,14 +3,18 @@ using ouRoute.Shared.Models;
 
 namespace ouRoute.App.Services;
 
+public readonly record struct TrafficSample(long RxDelta, long TxDelta);
+
 /// <summary>
 /// Tracks session & cumulative uptime, exact Proxy bridge bytes/connections,
-/// and lightweight NetworkInterface delta in DPI mode without impacting ouCore.exe.
+/// lightweight NetworkInterface delta in DPI mode, and recent samples for bar charts.
 /// </summary>
 public sealed class AnalyticsService
 {
     private readonly SettingsStore _store;
     private readonly LocalProxyServer _proxyServer;
+    private readonly Queue<TrafficSample> _history = new();
+    private const int MaxSamples = 12;
 
     private DateTimeOffset? _sessionStartedUtc;
     private long _lastProxyRx;
@@ -27,6 +31,7 @@ public sealed class AnalyticsService
     public long SessionBytesReceived { get; private set; }
     public long SessionBytesSent { get; private set; }
     public long SessionConnections { get; private set; }
+    public IReadOnlyList<TrafficSample> RecentSamples => [.. _history];
 
     public AnalyticsService(SettingsStore store, LocalProxyServer proxyServer)
     {
@@ -41,6 +46,7 @@ public sealed class AnalyticsService
         SessionBytesReceived = 0;
         SessionBytesSent = 0;
         SessionConnections = 0;
+        _history.Clear();
 
         _lastProxyRx = _proxyServer.BytesReceived;
         _lastProxyTx = _proxyServer.BytesSent;
@@ -52,12 +58,12 @@ public sealed class AnalyticsService
 
     public void EndSession()
     {
-        Tick(ConnectionMode.Dpi, isConnected: false);
+        Tick(ConnectionMode.Dpi, isConnected: false, trackTraffic: false);
         _sessionStartedUtc = null;
         _store.SaveAnalytics();
     }
 
-    public void Tick(ConnectionMode mode, bool isConnected)
+    public void Tick(ConnectionMode mode, bool isConnected, bool trackTraffic)
     {
         if (!isConnected || !_sessionStartedUtc.HasValue)
             return;
@@ -67,7 +73,9 @@ public sealed class AnalyticsService
         _lastTickEpochSeconds = nowSec;
         _store.Analytics.TotalConnectedSeconds += dt;
 
-        // Exact proxy counters
+        if (!trackTraffic)
+            return;
+
         long pRx = _proxyServer.BytesReceived;
         long pTx = _proxyServer.BytesSent;
         long pConns = _proxyServer.ConnectionsHandled;
@@ -112,6 +120,10 @@ public sealed class AnalyticsService
         _store.Analytics.TotalBytesReceived += rx;
         _store.Analytics.TotalBytesSent += tx;
         _store.Analytics.TotalBypassedConnections += conns;
+
+        if (_history.Count >= MaxSamples)
+            _history.Dequeue();
+        _history.Enqueue(new TrafficSample(rx, tx));
     }
 
     private static (long Rx, long Tx) ReadActiveNicBytes()

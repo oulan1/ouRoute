@@ -54,7 +54,7 @@
                     <TextBlock Text="by ouForge" FontSize="11" Foreground="{DynamicResource MdMutedBrush}" Margin="6,1,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- Update Pill (if available) -->
+                <!-- Update Pill -->
                 <Button x:Name="UpdateBannerButton" Grid.Column="1"
                         Visibility="Collapsed"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True"
@@ -67,7 +67,7 @@
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
-                                <TextBlock x:Name="UpdateBannerText" Text="Нажмите для обновления" FontSize="11" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="UpdateBannerText" Text="Нажмите для обновления" FontSize="11" FontWeight="SemiBold" Foreground="{TemplateBinding Foreground}"/>
                             </Border>
                         </ControlTemplate>
                     </Button.Template>
@@ -95,7 +95,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Collapsible MD3 Navigation Rail -->
+            <!-- Collapsible MD3 Navigation Rail: Главная | Сервисы | Настройки -->
             <Border x:Name="NavRail" Grid.Column="0" Width="56"
                     Background="{DynamicResource MdSurfaceLowBrush}"
                     BorderBrush="{DynamicResource MdOutlineVariantBrush}"
@@ -134,12 +134,12 @@
                         </Button.Template>
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M3,10 L10,3 L17,10 V17 H12 V12 H8 V17 H3 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20"/>
-                            <TextBlock x:Name="NavHomeLabel" Text="Главная" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="NavHomeLabel" Text="Главная" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </StackPanel>
                     </Button>
 
-                    <!-- Nav: Прокси -->
-                    <Button x:Name="NavProxyBtn" Tag="1" Click="NavButton_Click" Height="40" Margin="0,2" Cursor="Hand" Padding="8,0" HorizontalContentAlignment="Left" ToolTip="Прокси">
+                    <!-- Nav: Сервисы -->
+                    <Button x:Name="NavServicesBtn" Tag="1" Click="NavButton_Click" Height="40" Margin="0,2" Cursor="Hand" Padding="8,0" HorizontalContentAlignment="Left" ToolTip="Сервисы и ссылки">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
@@ -148,8 +148,8 @@
                             </ControlTemplate>
                         </Button.Template>
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="M10,2 A8,8 0 1,0 10,18 A8,8 0 1,0 10,2 M2,10 H18 M10,2 C13,5 13,15 10,18 M10,2 C7,5 7,15 10,18" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="20" Height="20"/>
-                            <TextBlock x:Name="NavProxyLabel" Text="Прокси" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                            <Path Data="M4,4 H9 V9 H4 Z M11,4 H16 V9 H11 Z M4,11 H9 V16 H4 Z M11,11 H16 V16 H11 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20"/>
+                            <TextBlock x:Name="NavServicesLabel" Text="Сервисы" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </StackPanel>
                     </Button>
 
@@ -164,7 +164,7 @@
                         </Button.Template>
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M4,6 H16 M4,10 H16 M4,14 H16 M7,4 V8 M13,8 V12 M9,12 V16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"/>
-                            <TextBlock x:Name="NavSettingsLabel" Text="Настройки" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="NavSettingsLabel" Text="Настройки" FontSize="13" FontWeight="Medium" Margin="12,0,0,0" Visibility="Collapsed" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -188,9 +188,8 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- Left / Primary Top Block: Hero Connection Switch + Mode Selector -->
+                    <!-- Primary Block: Hero Switch + Mode Selector -->
                     <StackPanel x:Name="HomePrimaryPanel" Grid.Row="0" Grid.Column="0">
-                        <!-- Hero Toggle Card -->
                         <Border Style="{StaticResource MdCard}" CornerRadius="20" Padding="18,16">
                             <Grid>
                                 <Grid.RowDefinitions>
@@ -243,12 +242,7 @@
                                                         <Path x:Name="PowerGlyph" Data="M10,3 V10 M6.2,5.4 A6.5,6.5 0 1,0 13.8,5.4"
                                                               Stroke="{DynamicResource MdSurfaceSolidBrush}" StrokeThickness="1.8"
                                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                                              Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                              RenderTransformOrigin="0.5,0.5">
-                                                            <Path.RenderTransform>
-                                                                <RotateTransform x:Name="HeroGlyphRotate" Angle="0"/>
-                                                            </Path.RenderTransform>
-                                                        </Path>
+                                                              Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     </Border>
                                                 </Grid>
                                             </Border>
@@ -269,13 +263,13 @@
                                 <Button x:Name="ModeDpiBtn" Grid.Column="0" Content="DPI" Tag="Dpi" Click="ModeButton_Click" Height="34" FontSize="12" FontWeight="SemiBold" Cursor="Hand" BorderThickness="0"/>
                                 <Button x:Name="ModeProxyBtn" Grid.Column="1" Tag="Proxy" Click="ModeButton_Click" Height="34" FontSize="12" FontWeight="SemiBold" Cursor="Hand" BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <TextBlock Text="Proxy"/>
+                                        <TextBlock Text="Proxy" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         <Path x:Name="ModeProxyLock" Data="M4,8 H12 V14 H4 Z M5.5,8 V6 A2.5,2.5 0 0,1 10.5,6 V8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3" Width="15" Height="15" Margin="4,0,0,0"/>
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="ModeSmartBtn" Grid.Column="2" Tag="Smart" Click="ModeButton_Click" Height="34" FontSize="12" FontWeight="SemiBold" Cursor="Hand" BorderThickness="0">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <TextBlock Text="Smart"/>
+                                        <TextBlock Text="Smart" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
                                         <Path x:Name="ModeSmartLock" Data="M4,8 H12 V14 H4 Z M5.5,8 V6 A2.5,2.5 0 0,1 10.5,6 V8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.3" Width="15" Height="15" Margin="4,0,0,0"/>
                                     </StackPanel>
                                 </Button>
@@ -283,62 +277,113 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Strategies Card -->
-                    <Border x:Name="HomeStrategiesCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource MdCard}" Margin="0,12,0,0" Padding="14,12">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
+                    <!-- Middle Row: Proxy Server Picker (in Proxy/Smart) + Strategies Card (in DPI/Smart) -->
+                    <Grid x:Name="HomeCenterPanel" Grid.Row="1" Grid.Column="0" Margin="0,12,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
 
-                            <Grid Grid.Row="0" Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Профиль обхода" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <Button x:Name="QuickDeepCheckBtn" Grid.Column="1" Style="{StaticResource MdIconButton}" ToolTip="Глубокая проверка профилей" Click="RunDeepCheckButton_Click" Margin="0,0,4,0">
-                                    <Path Data="M10,2 A8,8 0 1,0 18,10 M10,6 V10 L13,12 M15,3 L17,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"/>
-                                </Button>
-                                <Button x:Name="AutoSelectBtn" Grid.Column="2" Style="{StaticResource MdTonalButton}" Content="Автоподбор" Padding="10,4" MinHeight="28" FontSize="11" Click="AutoSelectButton_Click"/>
+                        <!-- Inline Proxy Picker (no IP/host exposed!) -->
+                        <Border x:Name="HomeProxyCard" Grid.Row="0" Style="{StaticResource MdCard}" Padding="14,12" Margin="0,0,0,10" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <TextBlock Text="Прокси-сервер" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button x:Name="RefreshPingBtn" Style="{StaticResource MdTonalButton}" Content="Пинг" HorizontalAlignment="Right" Padding="10,4" MinHeight="26" FontSize="11" Click="RefreshPingButton_Click"/>
+                                </Grid>
+                                <ListBox x:Name="HomeProxiesListBox" Grid.Row="1" MaxHeight="145" Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource MdOnSurfaceBrush}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         SelectionChanged="HomeProxiesListBox_SelectionChanged">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
+                                            <Setter Property="Padding" Value="0"/>
+                                            <Setter Property="Margin" Value="0,2"/>
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="Bd" Background="{DynamicResource MdSurfaceLowBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MdPrimaryContainerBrush}"/>
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource MdPrimaryBrush}"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                </ListBox>
                             </Grid>
+                        </Border>
 
-                            <ListBox x:Name="StrategiesListBox" Grid.Row="1"
-                                     Background="Transparent" BorderThickness="0"
-                                     Foreground="{DynamicResource MdOnSurfaceBrush}"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     SelectionChanged="StrategiesListBox_SelectionChanged">
-                                <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem">
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
-                                        <Setter Property="Padding" Value="0"/>
-                                        <Setter Property="Margin" Value="0,2"/>
-                                        <Setter Property="Background" Value="Transparent"/>
-                                        <Setter Property="Template">
-                                            <Setter.Value>
-                                                <ControlTemplate TargetType="ListBoxItem">
-                                                    <Border x:Name="ItemBd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="10,8" BorderThickness="1" BorderBrush="Transparent">
-                                                        <ContentPresenter/>
-                                                    </Border>
-                                                    <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource MdHoverOverlayBrush}"/>
-                                                        </Trigger>
-                                                        <Trigger Property="IsSelected" Value="True">
-                                                            <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource MdPrimaryContainerBrush}"/>
-                                                            <Setter TargetName="ItemBd" Property="BorderBrush" Value="{DynamicResource MdPrimaryBrush}"/>
-                                                        </Trigger>
-                                                    </ControlTemplate.Triggers>
-                                                </ControlTemplate>
-                                            </Setter.Value>
-                                        </Setter>
-                                    </Style>
-                                </ListBox.ItemContainerStyle>
-                            </ListBox>
-                        </Grid>
-                    </Border>
+                        <!-- Strategies Card (hidden in pure Proxy mode) -->
+                        <Border x:Name="HomeStrategiesCard" Grid.Row="1" Style="{StaticResource MdCard}" Padding="14,12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="StrategiesHeaderLabel" Text="Профиль обхода" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <Button x:Name="QuickDeepCheckBtn" Grid.Column="1" Style="{StaticResource MdIconButton}" ToolTip="Глубокая проверка профилей" Click="RunDeepCheckButton_Click" Margin="0,0,4,0">
+                                        <Path Data="M10,2 A8,8 0 1,0 18,10 M10,6 V10 L13,12 M15,3 L17,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"/>
+                                    </Button>
+                                    <Button x:Name="AutoSelectBtn" Grid.Column="2" Style="{StaticResource MdTonalButton}" Content="Автоподбор" Padding="10,4" MinHeight="28" FontSize="11" Click="AutoSelectButton_Click"/>
+                                </Grid>
+
+                                <ListBox x:Name="StrategiesListBox" Grid.Row="1"
+                                         Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource MdOnSurfaceBrush}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         SelectionChanged="StrategiesListBox_SelectionChanged">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource MdOnSurfaceBrush}"/>
+                                            <Setter Property="Padding" Value="0"/>
+                                            <Setter Property="Margin" Value="0,2"/>
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="ItemBd" Background="{TemplateBinding Background}" CornerRadius="10" Padding="10,8" BorderThickness="1" BorderBrush="Transparent">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource MdHoverOverlayBrush}"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource MdPrimaryContainerBrush}"/>
+                                                                <Setter TargetName="ItemBd" Property="BorderBrush" Value="{DynamicResource MdPrimaryBrush}"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                </ListBox>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <!-- Bottom Lists Sync Footer -->
                     <Border x:Name="HomeFooterBar" Grid.Row="2" Grid.Column="0" Margin="0,10,0,0"
@@ -358,67 +403,45 @@
                     </Border>
                 </Grid>
 
-                <!-- ==================== TAB 1: PROXIES ==================== -->
-                <Grid x:Name="ProxiesView" Visibility="Collapsed">
+                <!-- ==================== TAB 1: SERVICES & CUSTOM LINKS ==================== -->
+                <Grid x:Name="ServicesView" Visibility="Collapsed">
                     <Grid.RenderTransform>
-                        <TranslateTransform x:Name="ProxiesViewTrans" Y="0"/>
+                        <TranslateTransform x:Name="ServicesViewTrans" Y="0"/>
                     </Grid.RenderTransform>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Прокси-серверы" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="Точечный маршрут для браузера без VPN-адаптера" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <Button x:Name="RefreshPingBtn" Grid.Column="1" Style="{StaticResource MdTonalButton}" Content="Обновить пинг" Click="RefreshPingButton_Click" VerticalAlignment="Center"/>
-                    </Grid>
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="Сервисы и ссылки" FontSize="18" FontWeight="SemiBold"/>
+                        <TextBlock Text="Какие сайты обходят DPI и Proxy, и добавление своих ссылок" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
 
-                    <!-- Locked state when no Pro -->
-                    <Border x:Name="ProxiesLockedCard" Grid.Row="1" Style="{StaticResource MdCard}" VerticalAlignment="Top" Visibility="Collapsed">
+                    <!-- Quick Add Custom Link/Domain (list-general-user) -->
+                    <Border Grid.Row="1" Style="{StaticResource MdCard}" Padding="14,12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="Доступно в ouRoute Pro" FontSize="15" FontWeight="SemiBold"/>
-                            <TextBlock Text="Точечный прокси открывает доступ к гео-заблокированным сервисам в браузере, не затрагивая игры, Steam и российские банки."
-                                       TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,6,0,14"/>
-                            <Button Style="{StaticResource MdFilledButton}" Content="Купить Pro" Click="OpenBuyPro_Click"/>
-                            <Button Style="{StaticResource MdTonalButton}" Content="Активировать ключ" Margin="0,8,0,0" Click="OpenActivateKey_Click"/>
+                            <TextBlock Text="Добавить свою ссылку или домен" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="AddServiceDomainBox" Grid.Column="0" Style="{StaticResource MdTextBox}" ToolTip="Например: example.com или https://site.org/path" Margin="0,0,8,0"/>
+                                <Button Grid.Column="1" Style="{StaticResource MdFilledButton}" Content="Добавить" MinHeight="34" Padding="14,6" Click="AddServiceDomainButton_Click"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <RadioButton x:Name="AddToDpiRadio" Content="В список DPI (list-general)" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" FontSize="11.5" IsChecked="True" Margin="0,0,14,0"/>
+                                <RadioButton x:Name="AddToProxyRadio" Content="В список Proxy" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" FontSize="11.5"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <!-- Server list when Pro active -->
-                    <ListBox x:Name="ProxiesListBox" Grid.Row="1" Background="Transparent" BorderThickness="0"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             SelectionChanged="ProxiesListBox_SelectionChanged">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                <Setter Property="Padding" Value="0"/>
-                                <Setter Property="Margin" Value="0,4"/>
-                                <Setter Property="Background" Value="Transparent"/>
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Bd" Background="{DynamicResource MdSurfaceContainerBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14" Padding="14,12">
-                                                <ContentPresenter/>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MdPrimaryContainerBrush}"/>
-                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource MdPrimaryBrush}"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                    </ListBox>
+                    <!-- Grouped Services Accordion List -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="ServicesCardsPanel" Margin="0,0,4,12"/>
+                    </ScrollViewer>
                 </Grid>
 
                 <!-- ==================== TAB 2: SETTINGS ==================== -->
@@ -463,9 +486,9 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Глубокая проверка" FontSize="14" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="DeepCheckStatusText" Text="Проверяет все профили по 12 целям" FontSize="11.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,2,0,0"/>
+                                        <TextBlock x:Name="DeepCheckStatusText" Text="Проверяет все профили по 12 целям (как Zapret)" FontSize="11.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,2,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <Button x:Name="DeepCheckActionBtn" Grid.Column="1" Style="{StaticResource MdTonalButton}" Content="Запустить" Padding="12,6" MinHeight="32" FontSize="12" Click="RunDeepCheckButton_Click"/>
                                 </Grid>
@@ -527,7 +550,7 @@
                                     <CheckBox x:Name="AutostartSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="AutostartSwitch_Click"/>
                                 </Grid>
 
-                                <Grid Margin="0,0,0,14">
+                                <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
@@ -537,6 +560,30 @@
                                         <TextBlock Text="При автозапуске прятать окно в область уведомлений" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                     </StackPanel>
                                     <CheckBox x:Name="StartMinimizedSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Аналитика трафика" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Подсчёт объёма трафика, столбцы и диаграммы" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShowTrafficSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Диагностика / Лог" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Запись событий ядра, PAC и проверок" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="EnableLogSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
 
                                 <StackPanel>
@@ -576,10 +623,10 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Analytics Block (strictly inside Settings, no reset button) -->
-                        <Border Style="{StaticResource MdCard}" Margin="0,0,0,10">
+                        <!-- Analytics Card (hidden by default unless ShowTrafficAnalytics is enabled) -->
+                        <Border x:Name="AnalyticsCard" Style="{StaticResource MdCard}" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
-                                <TextBlock Text="Аналитика" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <TextBlock Text="Аналитика трафика" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -600,22 +647,74 @@
                                     </StackPanel>
                                     <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,8">
                                         <TextBlock Text="Входящий трафик" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
-                                        <TextBlock x:Name="StatRxText" Text="0 Б" Style="{StaticResource MdMonoDigits}" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="StatRxText" Text="0 Б" Style="{StaticResource MdMonoDigits}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MdPrimaryBrush}"/>
                                     </StackPanel>
                                     <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
                                         <TextBlock Text="Исходящий трафик" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
-                                        <TextBlock x:Name="StatTxText" Text="0 Б" Style="{StaticResource MdMonoDigits}" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="StatTxText" Text="0 Б" Style="{StaticResource MdMonoDigits}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource MdSuccessBrush}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
+                                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,0,8">
                                         <TextBlock Text="Обработано подключений" FontSize="11" Foreground="{DynamicResource MdMutedBrush}"/>
                                         <TextBlock x:Name="StatConnsText" Text="0" Style="{StaticResource MdMonoDigits}" FontSize="14" FontWeight="SemiBold"/>
                                     </StackPanel>
                                 </Grid>
+
+                                <!-- Compact ratio bar -->
+                                <Grid Height="8" Margin="0,2,0,4">
+                                    <Border CornerRadius="4" Background="{DynamicResource MdSurfaceHighBrush}" ClipToBounds="True">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="RatioRxCol" Width="1*"/>
+                                                <ColumnDefinition x:Name="RatioTxCol" Width="1*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Background="{DynamicResource MdPrimaryBrush}" CornerRadius="4,0,0,4"/>
+                                            <Border Grid.Column="1" Background="{DynamicResource MdSuccessBrush}" CornerRadius="0,4,4,0"/>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <!-- Expanded Charts (shown when WindowState == Maximized) -->
+                                <Grid x:Name="AnalyticsExpandedCharts" Margin="0,14,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.4*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="1*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Animated Vertical Bars -->
+                                    <Border Grid.Column="0" Background="{DynamicResource MdSurfaceLowBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14" Padding="14">
+                                        <StackPanel>
+                                            <TextBlock Text="Активность по интервалам (Вх / Исх)" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,0,0,10"/>
+                                            <Grid x:Name="TrafficBarsGrid" Height="130" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Animated Donut Chart -->
+                                    <Border Grid.Column="2" Background="{DynamicResource MdSurfaceLowBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14" Padding="14">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="Соотношение трафика" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                                            <Grid Width="120" Height="120">
+                                                <Ellipse Stroke="{DynamicResource MdSuccessBrush}" StrokeThickness="14" Opacity="0.85"/>
+                                                <Path x:Name="DonutRxArcPath" Stroke="{DynamicResource MdPrimaryBrush}" StrokeThickness="14" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock x:Name="DonutPercentText" Text="50%" Style="{StaticResource MdMonoDigits}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                                    <TextBlock Text="Вход" FontSize="10" Foreground="{DynamicResource MdMutedBrush}" HorizontalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource MdPrimaryBrush}" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Вход" FontSize="11" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,0,10,0"/>
+                                                <Ellipse Width="8" Height="8" Fill="{DynamicResource MdSuccessBrush}" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Исход" FontSize="11" Foreground="{DynamicResource MdOnSurfaceVariantBrush}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                             </StackPanel>
                         </Border>
 
-                        <!-- Collapsible Diagnostics / Log -->
-                        <Border Style="{StaticResource MdCard}">
+                        <!-- Collapsible Diagnostics / Log (hidden by default unless EnableDiagnosticsLog is enabled) -->
+                        <Border x:Name="DiagnosticsCard" Style="{StaticResource MdCard}" Visibility="Collapsed">
                             <Expander x:Name="DiagnosticsExpander" IsExpanded="False" Foreground="{DynamicResource MdOnSurfaceBrush}">
                                 <Expander.Header>
                                     <TextBlock Text="Диагностика / Лог" FontSize="13" FontWeight="SemiBold"/>
@@ -648,7 +747,6 @@
                     <TextBlock Text="Точечные прокси без влияния на игры, гибридный режим Smart и эксклюзивные Pro-стратегии обхода."
                                TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,0,0,14"/>
 
-                    <!-- 3 Preset Pills: 7 / 30 / 90 -->
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -660,7 +758,6 @@
                         <Button Grid.Column="2" Style="{StaticResource MdTonalButton}" Content="90 дн." Tag="90" Click="BuyPreset_Click" Margin="4,0,0,0"/>
                     </Grid>
 
-                    <!-- Slider 6..180 -->
                     <Slider x:Name="BuyDaysSlider" Minimum="6" Maximum="180" Value="30" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BuyDaysSlider_ValueChanged" Margin="0,4"/>
 
                     <Grid Margin="0,4,0,12">
@@ -673,7 +770,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Highlighted Year Card (365d - 410 RUB) -->
                     <Border x:Name="BuyYearCard" Background="{DynamicResource MdPrimaryContainerBrush}" BorderBrush="{DynamicResource MdPrimaryBrush}" BorderThickness="1" CornerRadius="14" Padding="14,10" Margin="0,0,0,14" Cursor="Hand" MouseLeftButtonUp="BuyYearCard_Click">
                         <Grid>
                             <StackPanel>
@@ -737,7 +833,6 @@
         <!-- 4. Animated Thank-You Envelope Overlay -->
         <Grid x:Name="ThankYouEnvelopeOverlay" Grid.RowSpan="2" Background="#CC060609" Visibility="Collapsed" Opacity="0">
             <Grid MaxWidth="360" VerticalAlignment="Center" Margin="20">
-                <!-- Letter Card sliding out from envelope -->
                 <Border x:Name="EnvelopeLetterCard" Background="{DynamicResource MdSurfaceSolidBrush}" BorderBrush="{DynamicResource MdPrimaryBrush}" BorderThickness="1" CornerRadius="18" Padding="20" Margin="8,0,8,44" Opacity="0">
                     <Border.RenderTransform>
                         <TranslateTransform x:Name="LetterSlideY" Y="56"/>
@@ -750,7 +845,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Minimalist Vector Envelope Accent at Bottom -->
                 <Grid Height="76" VerticalAlignment="Bottom" IsHitTestVisible="False">
                     <Border Background="{DynamicResource MdSurfaceContainerBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="14"/>
                     <Viewbox Stretch="Fill">

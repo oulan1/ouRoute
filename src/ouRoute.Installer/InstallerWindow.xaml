@@ -183,16 +183,15 @@
                     <Viewbox Width="48" Height="48" Margin="0,0,14,0">
                         <Canvas Width="256" Height="256">
                             <Rectangle Width="240" Height="240" Canvas.Left="8" Canvas.Top="8" RadiusX="56" RadiusY="56" Fill="#121216" Stroke="#2A2A35" StrokeThickness="6"/>
-                            <Path Data="M64,164 C64,96 118,72 166,72 L188,72 M164,48 L194,72 L164,96" Stroke="{DynamicResource AccentBrush}" StrokeThickness="20" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                            <Path Data="M64,184 L132,184 C168,184 192,162 192,128" Stroke="#E4E4E7" StrokeThickness="14" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.88"/>
-                            <Ellipse Width="28" Height="28" Canvas.Left="50" Canvas.Top="160" Fill="#F4F4F5"/>
+                            <Path Data="M58,158 V182 C58,194 68,202 80,202 H176 C188,202 198,194 198,182 V158" Stroke="#E4E4E7" StrokeThickness="16" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                            <Path Data="M128,56 V154 M92,120 L128,158 L164,120" Stroke="{DynamicResource AccentBrush}" StrokeThickness="18" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                         </Canvas>
                     </Viewbox>
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="ouRoute" FontSize="22" FontWeight="SemiBold"/>
                             <Border Background="#1D1B29" CornerRadius="6" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="v1.0.1" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                <TextBlock Text="v1.0.2" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
                             </Border>
                         </StackPanel>
                         <TextBlock Text="by ouForge" FontSize="12.5" Foreground="#8C8C9E" Margin="0,2,0,0"/>

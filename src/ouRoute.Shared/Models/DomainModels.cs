@@ -217,6 +217,8 @@ public sealed class AppSettings
     public IpSetMode IpSetMode { get; set; } = IpSetMode.Loaded;
     public bool ProxyAllBrowserTraffic { get; set; }
     public bool StartMinimizedToTray { get; set; }
+    public bool ShowTrafficAnalytics { get; set; }
+    public bool EnableDiagnosticsLog { get; set; }
     public bool WasBypassActiveBeforeShutdown { get; set; }
     public ThemePreference Theme { get; set; } = ThemePreference.System;
     public DateTimeOffset? LastListsSyncUtc { get; set; }

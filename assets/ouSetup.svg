@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#09090B" stroke="#2A2A35" stroke-width="5"/>
+  <!-- Package / Tray base -->
+  <path d="M58 158 V182 C58 194, 68 202, 80 202 H176 C188 202, 198 194, 198 182 V158" stroke="#E4E4E7" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Download Arrow -->
+  <path d="M128 56 V154 M92 120 L128 158 L164 120" stroke="#A78BFA" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
