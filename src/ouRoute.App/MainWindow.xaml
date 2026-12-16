@@ -758,7 +758,7 @@
                         <Button Grid.Column="2" Style="{StaticResource MdTonalButton}" Content="90 дн." Tag="90" Click="BuyPreset_Click" Margin="4,0,0,0"/>
                     </Grid>
 
-                    <Slider x:Name="BuyDaysSlider" Minimum="6" Maximum="180" Value="30" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BuyDaysSlider_ValueChanged" Margin="0,4"/>
+                    <Slider x:Name="BuyDaysSlider" Style="{StaticResource MdSlider}" Minimum="6" Maximum="180" Value="30" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BuyDaysSlider_ValueChanged" Margin="0,4"/>
 
                     <Grid Margin="0,4,0,12">
                         <TextBlock x:Name="BuySelectedDaysText" Text="Срок: 30 дн." Style="{StaticResource MdMonoDigits}" FontSize="13" VerticalAlignment="Center"/>

@@ -305,4 +305,67 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- Material Design 3 Slider -->
+    <Style x:Key="MdSlider" TargetType="Slider">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="IsMoveToPointEnabled" Value="True"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid VerticalAlignment="Center" Background="Transparent">
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="Slider.DecreaseLarge" Focusable="False" Background="Transparent" BorderThickness="0">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="6" CornerRadius="3,0,0,3" Background="{DynamicResource MdPrimaryBrush}" VerticalAlignment="Center"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="Slider.IncreaseLarge" Focusable="False" Background="Transparent" BorderThickness="0">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="6" CornerRadius="0,3,3,0" Background="{DynamicResource MdSurfaceHighBrush}" VerticalAlignment="Center"/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="26" Height="26" Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Ellipse x:Name="Halo" Width="26" Height="26" Fill="{DynamicResource MdPrimaryBrush}" Opacity="0"/>
+                                                <Ellipse x:Name="Knob" Width="18" Height="18"
+                                                         Fill="{DynamicResource MdPrimaryBrush}"
+                                                         Stroke="{DynamicResource MdSurfaceSolidBrush}"
+                                                         StrokeThickness="2.5"/>
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Halo" Property="Opacity" Value="0.16"/>
+                                                    <Setter TargetName="Knob" Property="Width" Value="20"/>
+                                                    <Setter TargetName="Knob" Property="Height" Value="20"/>
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="Halo" Property="Opacity" Value="0.26"/>
+                                                    <Setter TargetName="Knob" Property="Width" Value="22"/>
+                                                    <Setter TargetName="Knob" Property="Height" Value="22"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>
