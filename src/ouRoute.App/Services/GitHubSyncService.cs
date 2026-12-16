@@ -208,6 +208,29 @@ public sealed class GitHubSyncService
             }
         }
         catch { }
+
+        // Clean stale .NET single-file native extraction folders from earlier builds/updates
+        try
+        {
+            string netDir = Path.Combine(Path.GetTempPath(), ".net");
+            if (Directory.Exists(netDir))
+            {
+                string currentAppDir = AppContext.BaseDirectory.TrimEnd('\\');
+                foreach (string sub in Directory.GetDirectories(netDir, "ouRoute*"))
+                {
+                    try
+                    {
+                        if (!string.Equals(sub.TrimEnd('\\'), currentAppDir, StringComparison.OrdinalIgnoreCase) &&
+                            Directory.GetLastWriteTimeUtc(sub) < DateTime.UtcNow.AddMinutes(-2))
+                        {
+                            Directory.Delete(sub, recursive: true);
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
     }
 
     private async Task<(string? Content, DateTimeOffset? NetworkDate)> DownloadWithFallbackAsync(string fileName, CancellationToken ct)

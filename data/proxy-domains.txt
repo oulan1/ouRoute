@@ -51,6 +51,8 @@ twitter.com
 twimg.com
 t.co
 tweetdeck.com
+pscp.tv
+video.pscp.tv
 
 # SoundCloud
 soundcloud.com
@@ -67,6 +69,9 @@ canva.dev
 figma.com
 figma.net
 linear.app
+
+# Cloudflare Turnstile (needed for ChatGPT/Claude/X login under same exit IP)
+challenges.cloudflare.com
 
 # AI Creative & Dev
 midjourney.com

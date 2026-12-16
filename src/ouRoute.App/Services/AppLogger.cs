@@ -1,4 +1,6 @@
+using System.IO;
 using System.Text;
+using ouRoute.Shared.Services;
 
 namespace ouRoute.App.Services;
 
@@ -7,6 +9,8 @@ public sealed class AppLogger
     private readonly object _lock = new();
     private readonly Queue<string> _lines = new();
     private const int MaxLines = 600;
+    private const long MaxLogFileBytes = 150 * 1024;
+    private static readonly string LogFilePath = Path.Combine(AppPaths.DataDir, "diagnostics.log");
 
     public bool IsEnabled { get; set; }
     public event Action? Updated;
@@ -17,7 +21,11 @@ public sealed class AppLogger
 
     public void Clear()
     {
-        lock (_lock) { _lines.Clear(); }
+        lock (_lock)
+        {
+            _lines.Clear();
+            try { if (File.Exists(LogFilePath)) File.Delete(LogFilePath); } catch { }
+        }
         Updated?.Invoke();
     }
 
@@ -31,9 +39,26 @@ public sealed class AppLogger
             if (_lines.Count >= MaxLines)
                 _lines.Dequeue();
             _lines.Enqueue(entry);
+            PersistLineLocked(entry);
         }
 
         Updated?.Invoke();
+    }
+
+    private static void PersistLineLocked(string entry)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            if (File.Exists(LogFilePath) && new FileInfo(LogFilePath).Length > MaxLogFileBytes)
+            {
+                string[] tail = File.ReadAllLines(LogFilePath, Encoding.UTF8);
+                int skip = Math.Max(0, tail.Length - 250);
+                File.WriteAllLines(LogFilePath, tail.Skip(skip), new UTF8Encoding(false));
+            }
+            File.AppendAllText(LogFilePath, entry + Environment.NewLine, new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     public string GetSnapshotText()

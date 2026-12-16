@@ -23,6 +23,7 @@ public sealed class LocalProxyServer : IDisposable
     private long _bytesSent;
     private long _connectionsHandled;
     private long _lastWarnUnixSeconds;
+    private int _loggedFirstSuccess;
 
     public int ListenPort { get; private set; }
     public bool IsRunning => _listener is not null;
@@ -43,9 +44,10 @@ public sealed class LocalProxyServer : IDisposable
             throw new InvalidOperationException("У выбранного прокси-сервера не указан ни SOCKS5, ни HTTP порт.");
 
         _upstream = upstream;
+        Interlocked.Exchange(ref _loggedFirstSuccess, 0);
         _cts = new CancellationTokenSource();
         _listener = new TcpListener(IPAddress.Loopback, 0);
-        _listener.Start(128);
+        _listener.Start(512);
         ListenPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
 
         _ = AcceptLoopAsync(_listener, _cts.Token);
@@ -121,6 +123,8 @@ public sealed class LocalProxyServer : IDisposable
             {
                 upstreamClient = await ConnectToTargetViaUpstreamAsync(upstreamServer, targetHost, targetPort, ct);
                 upstreamClient.NoDelay = true;
+                if (Interlocked.Exchange(ref _loggedFirstSuccess, 1) == 0)
+                    _logger.Info($"Прокси-канал подтверждён ({targetHost}:{targetPort}).");
                 var upStream = upstreamClient.GetStream();
 
                 if (string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase))
@@ -216,7 +220,7 @@ public sealed class LocalProxyServer : IDisposable
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
             var tok = timeoutCts.Token;
 
             await tcp.ConnectAsync(proxyHost, proxyPort, tok);
@@ -321,7 +325,7 @@ public sealed class LocalProxyServer : IDisposable
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
             var tok = timeoutCts.Token;
 
             await tcp.ConnectAsync(proxyHost, proxyPort, tok);

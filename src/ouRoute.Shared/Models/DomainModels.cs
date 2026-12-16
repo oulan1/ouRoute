@@ -245,6 +245,9 @@ public sealed class AppSettings
     public bool HadPreviousAutoConfigUrl { get; set; }
     public bool HasActivePacOverride { get; set; }
     public int? PreviousWinInetFlags { get; set; }
+    public int? PreviousProxyEnable { get; set; }
+    public string? PreviousProxyServer { get; set; }
+    public string? PreviousProxyOverride { get; set; }
 }
 
 public sealed class AnalyticsData
