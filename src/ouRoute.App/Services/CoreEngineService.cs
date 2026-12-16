@@ -70,7 +70,7 @@ public sealed class CoreEngineService : IDisposable
             throw new FileNotFoundException($"Не найден модуль ядра: {coreExe}");
 
         var runtimeLists = PrepareRuntimeLists(settings, extraExcludeHost);
-        string args = BuildArguments(strategy.ArgumentsTemplate, coreDir, runtimeLists, settings.GameFilterEnabled);
+        string args = BuildArguments(strategy.ArgumentsTemplate, runtimeLists, settings.GameFilterEnabled);
 
         _logger.Info($"Запуск ouCore.exe ({strategy.Name})...");
 
@@ -85,17 +85,24 @@ public sealed class CoreEngineService : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        psi.Environment["LANG"] = "C.UTF-8";
+        psi.Environment["LC_ALL"] = "C.UTF-8";
 
+        var startupOutput = new StringBuilder();
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        bool isStarting = true;
+
         proc.OutputDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data))
-                _logger.Info($"[core] {e.Data}");
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
+            _logger.Info($"[core] {e.Data}");
         };
         proc.ErrorDataReceived += (_, e) =>
         {
-            if (!string.IsNullOrWhiteSpace(e.Data))
-                _logger.Warn($"[core] {e.Data}");
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
+            _logger.Warn($"[core] {e.Data}");
         };
         proc.Exited += (_, _) =>
         {
@@ -106,7 +113,7 @@ public sealed class CoreEngineService : IDisposable
                 if (_process == proc)
                 {
                     _process = null;
-                    if (code != 0)
+                    if (!isStarting && code != 0)
                         ProcessExitedUnexpectedly?.Invoke($"ouCore.exe завершился с кодом {code}");
                 }
             }
@@ -116,17 +123,43 @@ public sealed class CoreEngineService : IDisposable
             throw new InvalidOperationException("Не удалось запустить ouCore.exe.");
 
         AssignToJob(proc);
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
-
         lock (_lock)
         {
             _process = proc;
         }
 
-        await Task.Delay(350, ct);
-        if (proc.HasExited)
-            throw new InvalidOperationException($"ouCore.exe завершился сразу после запуска (код {proc.ExitCode}). Проверьте драйвер WinDivert.");
+        proc.BeginOutputReadLine();
+        proc.BeginErrorReadLine();
+
+        await Task.Delay(450, ct);
+
+        bool exitedEarly = false;
+        int exitCode = 0;
+        try
+        {
+            exitedEarly = proc.HasExited;
+            if (exitedEarly) exitCode = proc.ExitCode;
+        }
+        catch
+        {
+            exitedEarly = true;
+        }
+
+        isStarting = false;
+        if (exitedEarly)
+        {
+            lock (_lock)
+            {
+                if (_process == proc) _process = null;
+            }
+            string details;
+            lock (startupOutput) { details = startupOutput.ToString().Trim(); }
+            try { proc.Dispose(); } catch { }
+            string msg = string.IsNullOrWhiteSpace(details)
+                ? $"ouCore.exe завершился сразу после запуска (код {exitCode}). Проверьте права администратора и драйвер WinDivert."
+                : $"ouCore.exe завершился (код {exitCode}): {details}";
+            throw new InvalidOperationException(msg);
+        }
 
         _logger.Info($"ouCore.exe запущен (PID {proc.Id}).");
     }
@@ -258,17 +291,25 @@ public sealed class CoreEngineService : IDisposable
         WriteLines(pIpSetEx, ipsetExclude);
         WriteLines(pIpSetExUser, ["203.0.113.113/32"]);
 
-        return new RuntimeListPaths(pGeneral, pGeneralUser, pGoogle, pExclude, pExcludeUser, pIpSet, pIpSetEx, pIpSetExUser);
+        return new RuntimeListPaths(
+            ToShortPathIfAvailable(pGeneral),
+            ToShortPathIfAvailable(pGeneralUser),
+            ToShortPathIfAvailable(pGoogle),
+            ToShortPathIfAvailable(pExclude),
+            ToShortPathIfAvailable(pExcludeUser),
+            ToShortPathIfAvailable(pIpSet),
+            ToShortPathIfAvailable(pIpSetEx),
+            ToShortPathIfAvailable(pIpSetExUser));
     }
 
     private static string BuildArguments(
         string template,
-        string coreDir,
         RuntimeListPaths lists,
         bool gameFilterEnabled)
     {
-        string luaDir = Path.Combine(coreDir, "lua") + Path.DirectorySeparatorChar;
-        string binDir = coreDir + Path.DirectorySeparatorChar;
+        // Relative to WorkingDirectory = coreDir, avoiding any non-ASCII user folder paths for Cygwin/Lua
+        const string luaDir = @"lua\";
+        const string binDir = @".\";
         string gamePorts = gameFilterEnabled ? "1024-65535" : "12";
 
         // Baked-in YouTube WS (ws-disorder) from zapret for gemini, using {LUA} path
@@ -326,6 +367,22 @@ public sealed class CoreEngineService : IDisposable
     private static void WriteLines(string path, IEnumerable<string> lines)
     {
         File.WriteAllLines(path, lines, new UTF8Encoding(false));
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetShortPathName(string lpszLongPath, StringBuilder lpszShortPath, uint cchBuffer);
+
+    private static string ToShortPathIfAvailable(string path)
+    {
+        try
+        {
+            var sb = new StringBuilder(512);
+            uint len = GetShortPathName(path, sb, (uint)sb.Capacity);
+            if (len > 0 && len < sb.Capacity)
+                return sb.ToString();
+        }
+        catch { }
+        return path;
     }
 
     #region Windows Job Object P/Invoke
