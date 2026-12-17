@@ -69,7 +69,16 @@ public sealed class RawWebSocketClient : IAsyncDisposable
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(timeout);
 
-            await tcp.ConnectAsync(connectHostOrIp, port, timeoutCts.Token);
+            if (System.Net.IPAddress.TryParse(connectHostOrIp, out var literalIp))
+            {
+                await tcp.ConnectAsync(literalIp, port, timeoutCts.Token);
+            }
+            else
+            {
+                var addrs = await System.Net.Dns.GetHostAddressesAsync(connectHostOrIp, timeoutCts.Token);
+                var ipv4 = addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                await tcp.ConnectAsync(ipv4 ?? addrs[0], port, timeoutCts.Token);
+            }
 
             Stream activeStream;
             if (secure)

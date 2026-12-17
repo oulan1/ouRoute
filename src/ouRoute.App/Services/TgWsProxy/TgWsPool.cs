@@ -149,7 +149,7 @@ internal sealed class TgWsPool : IAsyncDisposable
                     var ws = await RawWebSocketClient.ConnectAsync(
                         targetIp,
                         domain,
-                        TimeSpan.FromSeconds(fronted ? 7 : 8),
+                        TimeSpan.FromMilliseconds(3500),
                         path,
                         customSni: fronted ? TgWsConstants.DomainFrontingSni : null,
                         secure: true,

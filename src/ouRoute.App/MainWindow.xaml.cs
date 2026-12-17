@@ -204,6 +204,7 @@ public partial class MainWindow : Window
             _store.SaveSettings();
         }
         TgProxyPortBox.Text = _store.Settings.TgWsProxyPort.ToString();
+        TgProxyCompatSwitch.IsChecked = _store.Settings.TgWsProxyCompatMode;
         UpdateTgProxyUi();
 
         UpdateOptionalPanelsVisibility();
@@ -1643,18 +1644,51 @@ public partial class MainWindow : Window
         if (_pendingUpdate is null) return;
         UpdateBannerButton.IsEnabled = false;
         if (UpdateBannerButton.Template.FindName("UpdateBannerText", UpdateBannerButton) is TextBlock tb)
-            tb.Text = "Скачивание 0%...";
+            tb.Text = "Обновление...";
+
+        UpdateModalTitle.Text = $"Обновление до {_pendingUpdate.TagVersion}";
+        UpdateModalSub.Text = "Загрузка установочного пакета с GitHub...";
+        UpdateModalHint.Text = "Пожалуйста, не закрывайте программу.";
+        UpdateModalPercentText.Text = "0%";
+        UpdateModalProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+        UpdateModalProgressBar.IsIndeterminate = false;
+        UpdateModalProgressBar.Value = 0;
+        ShowOverlayAnimated(UpdateProgressOverlay);
 
         try
         {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var progress = new Progress<double>(p =>
             {
+                double pct = Math.Clamp(p * 100.0, 0.0, 100.0);
+                UpdateModalPercentText.Text = $"{(int)Math.Round(pct)}%";
                 if (UpdateBannerButton.Template.FindName("UpdateBannerText", UpdateBannerButton) is TextBlock t)
-                    t.Text = $"Скачивание {(int)(p * 100)}%...";
+                    t.Text = $"Скачивание {(int)Math.Round(pct)}%...";
+
+                var anim = new DoubleAnimation(pct, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+                UpdateModalProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, anim);
             });
 
             string setupPath = await _syncService.DownloadInstallerToTempAsync(_pendingUpdate.DownloadUrl, progress);
-            await DisconnectAsync();
+
+            UpdateModalPercentText.Text = "100%";
+            UpdateModalProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
+            UpdateModalProgressBar.Value = 100;
+            UpdateModalProgressBar.IsIndeterminate = true;
+            UpdateModalSub.Text = "Программа обновляется и сейчас автоматически перезапустится...";
+            UpdateModalHint.Text = "Остановка служб и запуск установщика. Окно закроется само.";
+            await Task.Yield();
+            await Task.Delay(220);
+
+            await Task.Run(() =>
+            {
+                _engine.Stop();
+                _tunnelService.Stop();
+                _tgWsProxy.Stop();
+                _pacServer.StopAndRestorePac();
+            });
+            _isConnected = false;
+
             string installDir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
             GitHubSyncService.LaunchSilentUpdate(setupPath, installDir);
             _isClosingConfirmed = true;
@@ -1663,6 +1697,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            UpdateProgressOverlay.Visibility = Visibility.Collapsed;
             _logger.Error($"Ошибка обновления: {ex.Message}");
             UpdateBannerButton.IsEnabled = true;
             if (UpdateBannerButton.Template.FindName("UpdateBannerText", UpdateBannerButton) is TextBlock t)
@@ -1996,6 +2031,10 @@ public partial class MainWindow : Window
         {
             AutostartSwitch.IsChecked = TaskSchedulerService.IsAutostartEnabled();
             _logger.Warn("Не удалось изменить задачу автозапуска в Планировщике задач.");
+        }
+        else if (target)
+        {
+            _logger.Info("Автозапуск ouRoute включён (конфликтующий автозапуск Zapret отключён).");
         }
     }
 
@@ -2481,6 +2520,17 @@ public partial class MainWindow : Window
         await SetTgProxyRunningAsync(desired);
     }
 
+    private async void TgProxyCompatSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        _store.Settings.TgWsProxyCompatMode = TgProxyCompatSwitch.IsChecked == true;
+        _store.SaveSettings();
+
+        if (_tgWsProxy.IsRunning)
+            await SetTgProxyRunningAsync(true);
+        else
+            UpdateTgProxyUi();
+    }
+
     private async Task SetTgProxyRunningAsync(bool enable)
     {
         TgProxySwitch.IsEnabled = false;
@@ -2497,7 +2547,7 @@ public partial class MainWindow : Window
                 _store.Settings.TgWsProxySecret = secret;
                 TgProxyPortBox.Text = port.ToString();
 
-                await _tgWsProxy.StartAsync(port, secret);
+                await _tgWsProxy.StartAsync(port, secret, _store.Settings.TgWsProxyCompatMode);
                 _store.Settings.TgWsProxyEnabled = _tgWsProxy.IsRunning;
                 _store.SaveSettings();
             }

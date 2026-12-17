@@ -15,6 +15,8 @@ namespace ouRoute.App.Services;
 public static class ThemeService
 {
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    private const int DWMWCP_ROUND = 2;
     private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     private const int DWMSBT_MAINWINDOW = 2; // Mica
 
@@ -204,6 +206,9 @@ public static class ThemeService
 
             if (IsWindows11OrNewer)
             {
+                int cornerPref = DWMWCP_ROUND;
+                _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+
                 int backdrop = useMica ? DWMSBT_MAINWINDOW : 1; // 1 = None (opaque fallback)
                 _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
             }

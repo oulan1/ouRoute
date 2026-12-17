@@ -477,13 +477,29 @@
                         </Border>
 
                         <!-- Connect & Copy Card -->
-                        <Border Style="{StaticResource MdCard}">
+                        <Border Style="{StaticResource MdCard}" Margin="0,0,0,10">
                             <StackPanel>
                                 <TextBlock Text="Подключение в Telegram Desktop" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
                                 <TextBlock Text="Работает независимо от основного обхода DPI / VLESS или вместе с ним." FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                 <Button Style="{StaticResource MdFilledButton}" Content="Подключить в Telegram" Click="ConnectTelegramButton_Click" Margin="0,0,0,8"/>
                                 <Button x:Name="CopyTgLinkBtn" Style="{StaticResource MdTonalButton}" Content="Скопировать ссылку / данные" Click="CopyTgLinkButton_Click"/>
                             </StackPanel>
+                        </Border>
+
+                        <!-- Tough Networks / DNR Toggle Card -->
+                        <Border Style="{StaticResource MdCard}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Усиленный режим (если не подключается)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Для ДНР и жёсткого ТСПУ: DoH-резолвер и параллельный Cloudflare WS-маршрут в обход блокировки IP Telegram."
+                                               FontSize="11" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="TgProxyCompatSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="TgProxyCompatSwitch_Click"/>
+                            </Grid>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -990,6 +1006,21 @@
                         <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Отмена" Click="CloseModals_Click" Margin="0,0,6,0"/>
                         <Button x:Name="ConfirmUninstallBtn" Grid.Column="1" Style="{StaticResource MdFilledButton}" Background="{DynamicResource MdErrorBrush}" Content="Удалить" Click="ConfirmUninstallButton_Click" Margin="6,0,0,0"/>
                     </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 6. Update Download & Restart Overlay -->
+        <Grid x:Name="UpdateProgressOverlay" Grid.RowSpan="2" Panel.ZIndex="90" Background="#B3000000" Visibility="Collapsed">
+            <Border Style="{StaticResource MdCard}" MaxWidth="360" VerticalAlignment="Center" Margin="20" Background="{DynamicResource MdSurfaceSolidBrush}" CornerRadius="22" Padding="22">
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <TextBlock x:Name="UpdateModalTitle" Text="Обновление ouRoute" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="UpdateModalPercentText" Text="0%" Style="{StaticResource MdMonoDigits}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MdPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock x:Name="UpdateModalSub" Text="Загрузка обновления..." FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <ProgressBar x:Name="UpdateModalProgressBar" Style="{StaticResource MdWavyProgressBar}" Minimum="0" Maximum="100" Value="0" Height="10" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="UpdateModalHint" Text="Пожалуйста, не закрывайте программу." FontSize="11" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
         </Grid>

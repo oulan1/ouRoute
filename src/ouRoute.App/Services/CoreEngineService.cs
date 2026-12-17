@@ -64,6 +64,7 @@ public sealed class CoreEngineService : IDisposable
         bool unloadDriverBeforeStart = true)
     {
         Stop(unloadDriver: unloadDriverBeforeStart);
+        StopCompetingZapret(_logger);
         KillOrphanCoreProcesses();
 
         string coreDir = ResolveCoreDirectory();
@@ -252,6 +253,77 @@ public sealed class CoreEngineService : IDisposable
             p?.WaitForExit(2000);
         }
         catch { }
+    }
+
+    public static bool StopCompetingZapret(AppLogger? logger = null)
+    {
+        bool stoppedAny = false;
+
+        foreach (string svc in new[] { "zapret", "zapret2", "winws", "winws2" })
+        {
+            if (IsServiceActive(svc))
+            {
+                RunScQuiet($"stop {svc}");
+                stoppedAny = true;
+            }
+        }
+
+        foreach (string procName in new[] { "winws", "winws2" })
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName(procName))
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            p.Kill(entireProcessTree: true);
+                            p.WaitForExit(2000);
+                            stoppedAny = true;
+                        }
+                    }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+        }
+
+        if (stoppedAny)
+        {
+            logger?.Info("Обнаружен запущенный Zapret (winws) — остановлен для запуска ouCore.exe.");
+            UnloadWinDivertDriver();
+            Thread.Sleep(250);
+        }
+
+        return stoppedAny;
+    }
+
+    private static bool IsServiceActive(string serviceName)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "sc.exe",
+                Arguments = $"query \"{serviceName}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var p = Process.Start(psi);
+            if (p is null) return false;
+            string outText = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(2000);
+            return p.ExitCode == 0 && outText.Contains("RUNNING", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static void KillOrphanCoreProcesses()

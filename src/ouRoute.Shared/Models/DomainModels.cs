@@ -252,6 +252,7 @@ public sealed class AppSettings
     public bool PerformanceModeEnabled { get; set; }
     public bool SortStrategiesByBest { get; set; }
     public bool TgWsProxyEnabled { get; set; }
+    public bool TgWsProxyCompatMode { get; set; }
     public int TgWsProxyPort { get; set; } = 1443;
     public string TgWsProxySecret { get; set; } = string.Empty;
     public bool WasBypassActiveBeforeShutdown { get; set; }

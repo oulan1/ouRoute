@@ -166,14 +166,19 @@ public sealed class GitHubSyncService
 
         byte[] buffer = new byte[65536];
         long totalRead = 0;
+        long lastReportTicks = Environment.TickCount64;
         while (true)
         {
             int read = await remoteStream.ReadAsync(buffer, ct);
             if (read <= 0) break;
             await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
             totalRead += read;
-            if (totalBytes is > 0)
+            long nowTicks = Environment.TickCount64;
+            if (totalBytes is > 0 && (nowTicks - lastReportTicks >= 60 || totalRead == totalBytes.Value))
+            {
+                lastReportTicks = nowTicks;
                 progress?.Report(Math.Clamp((double)totalRead / totalBytes.Value, 0, 1));
+            }
         }
 
         progress?.Report(1.0);

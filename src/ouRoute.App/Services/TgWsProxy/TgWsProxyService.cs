@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ouRoute.Shared.Crypto;
 
 namespace ouRoute.App.Services.TgWsProxy;
@@ -22,6 +23,7 @@ public sealed class TgWsProxyService : IDisposable
     private readonly object _lifecycleSync = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _cfCooldownUntil = new();
     private readonly ConcurrentDictionary<(string Host, int Port), (int Fails, DateTimeOffset RetryAfter)> _tcpBackoff = new();
+    private readonly ConcurrentDictionary<string, (string Ip, DateTimeOffset ExpiresUtc)> _dohCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _cfDomains = [.. TgWsConstants.DefaultCfProxyDomains];
     private readonly ConcurrentDictionary<int, string> _dcToCfDomain = new();
 
@@ -32,11 +34,13 @@ public sealed class TgWsProxyService : IDisposable
     private int _tlsWins;
     private int _plainWins;
     private int _port = 1443;
+    private volatile bool _compatMode;
     private byte[] _secretBytes = [];
     private string _secretHex = string.Empty;
 
     public bool IsRunning => _listener is not null && _cts is { IsCancellationRequested: false };
     public int Port => _port;
+    public bool CompatMode => _compatMode;
     public int ActiveConnections => Volatile.Read(ref _activeConnections);
     public string? LastError { get; private set; }
 
@@ -51,7 +55,7 @@ public sealed class TgWsProxyService : IDisposable
     public string GetTgProxyUrl(int port, string secretHex) =>
         $"tg://proxy?server=127.0.0.1&port={port}&secret=dd{secretHex}";
 
-    public Task StartAsync(int port, string secretHex, CancellationToken ct = default)
+    public Task StartAsync(int port, string secretHex, bool compatMode = false, CancellationToken ct = default)
     {
         Stop();
         LastError = null;
@@ -72,6 +76,7 @@ public sealed class TgWsProxyService : IDisposable
             lock (_lifecycleSync)
             {
                 _port = port;
+                _compatMode = compatMode;
                 _secretHex = secretHex.Trim().ToLowerInvariant();
                 _secretBytes = secret;
                 _listener = listener;
@@ -81,11 +86,12 @@ public sealed class TgWsProxyService : IDisposable
                 _tcpBackoff.Clear();
             }
 
-            pool.Warmup(isTestDc: false);
+            if (!compatMode)
+                pool.Warmup(isTestDc: false);
             _ = AcceptLoopAsync(listener, pool, secret, cts.Token);
             _ = RefreshCfDomainsFromGitHubAsync(cts.Token);
 
-            _logger.Info($"TG WS Proxy запущен на 127.0.0.1:{port} (C# native, DD secret).");
+            _logger.Info($"TG WS Proxy запущен на 127.0.0.1:{port} (C# native{(compatMode ? ", усиленный режим ДНР/ТСПУ" : "")}).");
             StateChanged?.Invoke();
             return Task.CompletedTask;
         }
@@ -199,6 +205,22 @@ public sealed class TgWsProxyService : IDisposable
             using var tgDec = BuildRelayDecryptor(relayInit);
 
             var splitter = new TgMsgSplitter(protoTag);
+            bool compatMode = _compatMode;
+
+            if (compatMode && !isTestDc)
+            {
+                // Enhanced DNR/TSPU mode: race Cloudflare WS relays with DoH/Anycast first (avoids blackholed 149.154.167.220 timeouts)
+                RawWebSocketClient? cfWs = await TryConnectCfFallbackAsync(dc, isMedia, preferParallelDoh: true, ct);
+                if (cfWs is not null)
+                {
+                    await using (cfWs)
+                    {
+                        await cfWs.SendBinaryAsync(relayInit, ct);
+                        await BridgeWebSocketAsync(clientStream, cfWs, cltDec, cltEnc, tgEnc, tgDec, splitter, ct);
+                    }
+                    return;
+                }
+            }
 
             // 1) Try pre-warmed direct WS pool (or fresh direct WS for DC2/DC4)
             RawWebSocketClient? ws = await pool.GetAsync(dc, isMedia, isTestDc, ct);
@@ -216,9 +238,9 @@ public sealed class TgWsProxyService : IDisposable
             }
 
             // 2) Try Cloudflare proxy WebSocket fallback (kws{dc}.{cfDomain}) for non-test DCs
-            if (!isTestDc)
+            if (!isTestDc && !compatMode)
             {
-                RawWebSocketClient? cfWs = await TryConnectCfFallbackAsync(dc, isMedia, ct);
+                RawWebSocketClient? cfWs = await TryConnectCfFallbackAsync(dc, isMedia, preferParallelDoh: false, ct);
                 if (cfWs is not null)
                 {
                     await using (cfWs)
@@ -428,9 +450,19 @@ public sealed class TgWsProxyService : IDisposable
         await Task.WhenAll(upTask, downTask);
     }
 
-    private async Task<RawWebSocketClient?> TryConnectCfFallbackAsync(int dc, bool isMedia, CancellationToken ct)
+    private async Task<RawWebSocketClient?> TryConnectCfFallbackAsync(int dc, bool isMedia, bool preferParallelDoh, CancellationToken ct)
     {
         var candidates = GetBalancedCfDomains(dc);
+        if (preferParallelDoh)
+        {
+            var fast = await TryRaceCfBatchAsync(dc, isMedia, candidates, useTls: true, preferDoh: true, ct);
+            if (fast is not null) return fast;
+
+            var plain = await TryRaceCfBatchAsync(dc, isMedia, candidates, useTls: false, preferDoh: true, ct);
+            if (plain is not null) return plain;
+            return null;
+        }
+
         int timeouts = 0;
         bool tlsFirst = Volatile.Read(ref _tlsWins) >= Volatile.Read(ref _plainWins);
 
@@ -445,8 +477,9 @@ public sealed class TgWsProxyService : IDisposable
             try
             {
                 int timeoutMs = CfConnectTimeoutsMs[Math.Min(timeouts, CfConnectTimeoutsMs.Length - 1)];
+                string target = await ResolveCfTargetAsync(host, preferDoh: false, ct);
                 var ws = await RawWebSocketClient.ConnectAsync(
-                    host, host,
+                    target, host,
                     TimeSpan.FromMilliseconds(timeoutMs),
                     TgWsConstants.WsPath,
                     customSni: null,
@@ -474,6 +507,137 @@ public sealed class TgWsProxyService : IDisposable
         }
 
         return null;
+    }
+
+    private async Task<RawWebSocketClient?> TryRaceCfBatchAsync(
+        int dc,
+        bool isMedia,
+        List<string> candidates,
+        bool useTls,
+        bool preferDoh,
+        CancellationToken outerCt)
+    {
+        var active = candidates
+            .Where(d => !_cfCooldownUntil.TryGetValue($"{d}:{useTls}", out var until) || DateTimeOffset.UtcNow >= until)
+            .Take(6)
+            .ToList();
+        if (active.Count == 0)
+            active = candidates.Take(4).ToList();
+
+        for (int offset = 0; offset < active.Count; offset += 3)
+        {
+            var batch = active.Skip(offset).Take(3).ToList();
+            using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
+            var tasks = batch.Select(async baseDomain =>
+            {
+                string host = isMedia && dc != 203 ? $"kws{dc}-1.{baseDomain}" : $"kws{dc}.{baseDomain}";
+                try
+                {
+                    string target = await ResolveCfTargetAsync(host, preferDoh, raceCts.Token);
+                    var ws = await RawWebSocketClient.ConnectAsync(
+                        target, host,
+                        TimeSpan.FromMilliseconds(3500),
+                        TgWsConstants.WsPath,
+                        customSni: null,
+                        secure: useTls,
+                        ct: raceCts.Token);
+                    return (Domain: baseDomain, Ws: (RawWebSocketClient?)ws);
+                }
+                catch
+                {
+                    _cfCooldownUntil[$"{baseDomain}:{useTls}"] = DateTimeOffset.UtcNow.AddSeconds(25);
+                    return (Domain: baseDomain, Ws: (RawWebSocketClient?)null);
+                }
+            }).ToList();
+
+            RawWebSocketClient? winner = null;
+            while (tasks.Count > 0)
+            {
+                var finished = await Task.WhenAny(tasks);
+                tasks.Remove(finished);
+                var res = await finished;
+                if (res.Ws is not null)
+                {
+                    if (winner is null)
+                    {
+                        winner = res.Ws;
+                        _dcToCfDomain[dc] = res.Domain;
+                        _cfCooldownUntil.TryRemove($"{res.Domain}:{useTls}", out _);
+                        raceCts.Cancel();
+                    }
+                    else
+                    {
+                        _ = res.Ws.DisposeAsync();
+                    }
+                }
+            }
+
+            if (winner is not null)
+                return winner;
+        }
+
+        return null;
+    }
+
+    private async Task<string> ResolveCfTargetAsync(string host, bool preferDoh, CancellationToken ct)
+    {
+        if (_dohCache.TryGetValue(host, out var cached) && DateTimeOffset.UtcNow < cached.ExpiresUtc)
+            return cached.Ip;
+
+        if (!preferDoh)
+        {
+            try
+            {
+                var addrs = await Dns.GetHostAddressesAsync(host, ct);
+                var ipv4 = addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ipv4 is not null)
+                {
+                    string ip = ipv4.ToString();
+                    _dohCache[host] = (ip, DateTimeOffset.UtcNow.AddMinutes(10));
+                    return ip;
+                }
+            }
+            catch { }
+        }
+
+        foreach (string dohUrl in new[]
+        {
+            $"https://1.1.1.1/dns-query?name={Uri.EscapeDataString(host)}&type=A",
+            $"https://dns.google/resolve?name={Uri.EscapeDataString(host)}&type=A"
+        })
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(2200) };
+                using var req = new HttpRequestMessage(HttpMethod.Get, dohUrl);
+                req.Headers.TryAddWithoutValidation("Accept", "application/dns-json");
+                using var resp = await http.SendAsync(req, ct);
+                if (!resp.IsSuccessStatusCode) continue;
+
+                using var stream = await resp.Content.ReadAsStreamAsync(ct);
+                using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+                if (doc.RootElement.TryGetProperty("Answer", out var answers) && answers.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var ans in answers.EnumerateArray())
+                    {
+                        if (ans.TryGetProperty("type", out var t) && t.GetInt32() == 1 &&
+                            ans.TryGetProperty("data", out var data))
+                        {
+                            string? ip = data.GetString();
+                            if (!string.IsNullOrWhiteSpace(ip) && IPAddress.TryParse(ip, out _))
+                            {
+                                _dohCache[host] = (ip, DateTimeOffset.UtcNow.AddMinutes(10));
+                                return ip;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        // Last resort: Cloudflare Anycast edge IP (HTTP Host & TLS SNI still carry the real domain)
+        return TgWsConstants.CloudflareAnycastIps[Random.Shared.Next(TgWsConstants.CloudflareAnycastIps.Length)];
     }
 
     private async Task TryTcpFallbackAsync(
@@ -593,7 +757,21 @@ public sealed class TgWsProxyService : IDisposable
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("ouRoute-TgProxy/1.1");
-            string text = await http.GetStringAsync("https://raw.githubusercontent.com/Flowseal/tg-ws-proxy/main/.github/cfproxy-domains.txt", ct);
+            string? text = null;
+            foreach (string url in new[]
+            {
+                "https://cdn.jsdelivr.net/gh/Flowseal/tg-ws-proxy@main/.github/cfproxy-domains.txt",
+                "https://raw.githubusercontent.com/Flowseal/tg-ws-proxy/main/.github/cfproxy-domains.txt"
+            })
+            {
+                try
+                {
+                    text = await http.GetStringAsync(url, ct);
+                    if (!string.IsNullOrWhiteSpace(text)) break;
+                }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(text)) return;
             var parsed = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(l => l.Trim())
                 .Where(l => !string.IsNullOrEmpty(l) && !l.StartsWith('#'))

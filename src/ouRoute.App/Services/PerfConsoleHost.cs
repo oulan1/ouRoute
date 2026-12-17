@@ -83,6 +83,7 @@ public static class PerfConsoleHost
         _pac = new PacServerService(logger, _store);
         _tgWsProxy = new TgWsProxyService(logger);
 
+        CoreEngineService.StopCompetingZapret(logger);
         CoreEngineService.KillOrphanCoreProcesses();
         _pac.RecoverOrphanedPacOnStartup();
 
@@ -166,7 +167,7 @@ public static class PerfConsoleHost
                 string tgSecret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
                 _store.Settings.TgWsProxySecret = tgSecret;
                 int tgPort = _store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443;
-                _tgWsProxy.StartAsync(tgPort, tgSecret).GetAwaiter().GetResult();
+                _tgWsProxy.StartAsync(tgPort, tgSecret, _store.Settings.TgWsProxyCompatMode).GetAwaiter().GetResult();
             }
 
             RenderPurpleBanner(

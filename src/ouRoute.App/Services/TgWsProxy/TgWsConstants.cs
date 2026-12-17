@@ -22,6 +22,14 @@ public static class TgWsConstants
     public const string WsPathTest = "/apiws_test";
     public const string DomainFrontingSni = "sprinthost.ru";
 
+    public static readonly string[] CloudflareAnycastIps =
+    [
+        "104.16.132.229",
+        "104.16.133.229",
+        "172.67.70.11",
+        "104.21.48.84"
+    ];
+
     public static readonly IReadOnlyDictionary<int, string> DcRedirects = new Dictionary<int, string>
     {
         [2] = "149.154.167.220",
