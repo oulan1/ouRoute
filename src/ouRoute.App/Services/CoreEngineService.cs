@@ -60,9 +60,10 @@ public sealed class CoreEngineService : IDisposable
         AppSettings settings,
         string? extraExcludeHost = null,
         CancellationToken ct = default,
-        bool lightPerfFilter = false)
+        bool lightPerfFilter = false,
+        bool unloadDriverBeforeStart = true)
     {
-        Stop();
+        Stop(unloadDriver: unloadDriverBeforeStart);
         KillOrphanCoreProcesses();
 
         string coreDir = ResolveCoreDirectory();
@@ -76,80 +77,89 @@ public sealed class CoreEngineService : IDisposable
 
         _logger.Info($"Запуск ouCore.exe ({strategy.Name}{(lightPerfFilter ? " · лёгкий фильтр" : "")})...");
 
-        var psi = new ProcessStartInfo
+        const int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            FileName = coreExe,
-            Arguments = args,
-            WorkingDirectory = coreDir,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        psi.Environment["LANG"] = "C.UTF-8";
-        psi.Environment["LC_ALL"] = "C.UTF-8";
+            ct.ThrowIfCancellationRequested();
 
-        var startupOutput = new StringBuilder();
-        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        bool isStarting = true;
+            var psi = new ProcessStartInfo
+            {
+                FileName = coreExe,
+                Arguments = args,
+                WorkingDirectory = coreDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.Environment["LANG"] = "C.UTF-8";
+            psi.Environment["LC_ALL"] = "C.UTF-8";
 
-        proc.OutputDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
-            _logger.Info($"[core] {e.Data}");
-        };
-        proc.ErrorDataReceived += (_, e) =>
-        {
-            if (string.IsNullOrWhiteSpace(e.Data)) return;
-            lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
-            _logger.Warn($"[core] {e.Data}");
-        };
-        proc.Exited += (_, _) =>
-        {
-            int code = -1;
-            try { code = proc.ExitCode; } catch { }
+            var startupOutput = new StringBuilder();
+            var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            bool isStarting = true;
+
+            proc.OutputDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
+                _logger.Info($"[core] {e.Data}");
+            };
+            proc.ErrorDataReceived += (_, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(e.Data)) return;
+                lock (startupOutput) { if (startupOutput.Length < 2000) startupOutput.AppendLine(e.Data); }
+                _logger.Warn($"[core] {e.Data}");
+            };
+            proc.Exited += (_, _) =>
+            {
+                int code = -1;
+                try { code = proc.ExitCode; } catch { }
+                lock (_lock)
+                {
+                    if (_process == proc)
+                    {
+                        _process = null;
+                        if (!isStarting && code != 0)
+                            ProcessExitedUnexpectedly?.Invoke($"ouCore.exe завершился с кодом {code}");
+                    }
+                }
+            };
+
+            if (!proc.Start())
+                throw new InvalidOperationException("Не удалось запустить ouCore.exe.");
+
+            AssignToJob(proc);
             lock (_lock)
             {
-                if (_process == proc)
-                {
-                    _process = null;
-                    if (!isStarting && code != 0)
-                        ProcessExitedUnexpectedly?.Invoke($"ouCore.exe завершился с кодом {code}");
-                }
+                _process = proc;
             }
-        };
 
-        if (!proc.Start())
-            throw new InvalidOperationException("Не удалось запустить ouCore.exe.");
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
 
-        AssignToJob(proc);
-        lock (_lock)
-        {
-            _process = proc;
-        }
+            await Task.Delay(500, ct);
 
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+            bool exitedEarly = false;
+            int exitCode = 0;
+            try
+            {
+                exitedEarly = proc.HasExited;
+                if (exitedEarly) exitCode = proc.ExitCode;
+            }
+            catch
+            {
+                exitedEarly = true;
+            }
 
-        await Task.Delay(450, ct);
+            isStarting = false;
+            if (!exitedEarly)
+            {
+                _logger.Info($"ouCore.exe запущен (PID {proc.Id}).");
+                return;
+            }
 
-        bool exitedEarly = false;
-        int exitCode = 0;
-        try
-        {
-            exitedEarly = proc.HasExited;
-            if (exitedEarly) exitCode = proc.ExitCode;
-        }
-        catch
-        {
-            exitedEarly = true;
-        }
-
-        isStarting = false;
-        if (exitedEarly)
-        {
             lock (_lock)
             {
                 if (_process == proc) _process = null;
@@ -157,16 +167,25 @@ public sealed class CoreEngineService : IDisposable
             string details;
             lock (startupOutput) { details = startupOutput.ToString().Trim(); }
             try { proc.Dispose(); } catch { }
+
+            bool transientInitFailure = exitCode == -1073741502 || exitCode == -1073741819 || string.IsNullOrWhiteSpace(details);
+            if (attempt < maxAttempts && transientInitFailure)
+            {
+                _logger.Warn($"Повторный запуск ouCore.exe после сбоя инициализации (код {exitCode}, попытка {attempt + 1}/{maxAttempts})...");
+                KillOrphanCoreProcesses();
+                UnloadWinDivertDriver();
+                await Task.Delay(450 * attempt, ct);
+                continue;
+            }
+
             string msg = string.IsNullOrWhiteSpace(details)
                 ? $"ouCore.exe завершился сразу после запуска (код {exitCode}). Проверьте права администратора и драйвер WinDivert."
                 : $"ouCore.exe завершился (код {exitCode}): {details}";
             throw new InvalidOperationException(msg);
         }
-
-        _logger.Info($"ouCore.exe запущен (PID {proc.Id}).");
     }
 
-    public void Stop()
+    public void Stop(bool unloadDriver = true)
     {
         Process? proc;
         lock (_lock)
@@ -175,6 +194,7 @@ public sealed class CoreEngineService : IDisposable
             _process = null;
         }
 
+        bool stoppedProcess = false;
         if (proc is not null)
         {
             try
@@ -182,7 +202,8 @@ public sealed class CoreEngineService : IDisposable
                 if (!proc.HasExited)
                 {
                     proc.Kill(entireProcessTree: true);
-                    proc.WaitForExit(2000);
+                    proc.WaitForExit(3000);
+                    stoppedProcess = true;
                 }
             }
             catch (Exception ex)
@@ -198,7 +219,10 @@ public sealed class CoreEngineService : IDisposable
         }
 
         KillOrphanCoreProcesses();
-        UnloadWinDivertDriver();
+        if (stoppedProcess)
+            Thread.Sleep(180);
+        if (unloadDriver)
+            UnloadWinDivertDriver();
     }
 
     public static void UnloadWinDivertDriver()

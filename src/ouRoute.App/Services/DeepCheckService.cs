@@ -58,31 +58,37 @@ public sealed class DeepCheckService
     {
         var results = new Dictionary<string, DeepCheckResult>(StringComparer.OrdinalIgnoreCase);
 
-        for (int i = 0; i < strategies.Count; i++)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var strat = strategies[i];
-            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
-
-            var (errors, avgMs) = await TestSingleStrategyAsync(strat, DeepTargets, ct);
-            var res = new DeepCheckResult
+            for (int i = 0; i < strategies.Count; i++)
             {
-                StrategyId = strat.Id,
-                Errors = errors,
-                TotalChecks = DeepTargets.Length,
-                AverageLatencyMs = avgMs,
-                CheckedAtUtc = DateTimeOffset.UtcNow
-            };
-            results[strat.Id] = res;
-            _store.Settings.DeepCheckResults[strat.Id] = res;
-            _store.SaveSettings();
+                ct.ThrowIfCancellationRequested();
+                var strat = strategies[i];
+                progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
-            string msInfo = avgMs > 0 ? $" · ~{avgMs} мс" : string.Empty;
-            _logger.Info($"Глубокая проверка [{strat.Name}]: {errors} ошибок из {DeepTargets.Length}{msInfo}.");
-            progress?.Report(new DeepCheckProgress(i + 1, strategies.Count, strat.Id, strat.Name, res));
+                var (errors, avgMs) = await TestSingleStrategyAsync(strat, DeepTargets, isFirstIteration: i == 0, ct);
+                var res = new DeepCheckResult
+                {
+                    StrategyId = strat.Id,
+                    Errors = errors,
+                    TotalChecks = DeepTargets.Length,
+                    AverageLatencyMs = avgMs,
+                    CheckedAtUtc = DateTimeOffset.UtcNow
+                };
+                results[strat.Id] = res;
+                _store.Settings.DeepCheckResults[strat.Id] = res;
+                _store.SaveSettings();
+
+                string msInfo = avgMs > 0 ? $" · ~{avgMs} мс" : string.Empty;
+                _logger.Info($"Глубокая проверка [{strat.Name}]: {errors} ошибок из {DeepTargets.Length}{msInfo}.");
+                progress?.Report(new DeepCheckProgress(i + 1, strategies.Count, strat.Id, strat.Name, res));
+            }
+        }
+        finally
+        {
+            _engine.Stop(unloadDriver: true);
         }
 
-        _engine.Stop();
         return results;
     }
 
@@ -94,28 +100,33 @@ public sealed class DeepCheckService
         DpiStrategy? bestFallback = null;
         int bestErrors = int.MaxValue;
 
-        for (int i = 0; i < strategies.Count; i++)
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var strat = strategies[i];
-            progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
-
-            var (errors, _) = await TestSingleStrategyAsync(strat, QuickTargets, ct);
-            if (errors < bestErrors)
+            for (int i = 0; i < strategies.Count; i++)
             {
-                bestErrors = errors;
-                bestFallback = strat;
-            }
+                ct.ThrowIfCancellationRequested();
+                var strat = strategies[i];
+                progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
-            if (errors == 0)
-            {
-                _logger.Info($"Автоподбор: найден рабочий профиль «{strat.Name}» (0 ошибок).");
-                _engine.Stop();
-                return strat;
+                var (errors, _) = await TestSingleStrategyAsync(strat, QuickTargets, isFirstIteration: i == 0, ct);
+                if (errors < bestErrors)
+                {
+                    bestErrors = errors;
+                    bestFallback = strat;
+                }
+
+                if (errors == 0)
+                {
+                    _logger.Info($"Автоподбор: найден рабочий профиль «{strat.Name}» (0 ошибок).");
+                    return strat;
+                }
             }
         }
+        finally
+        {
+            _engine.Stop(unloadDriver: true);
+        }
 
-        _engine.Stop();
         if (bestFallback is not null)
             _logger.Info($"Автоподбор завершён: лучший профиль «{bestFallback.Name}» ({bestErrors} ошибок).");
         return bestFallback;
@@ -172,11 +183,12 @@ public sealed class DeepCheckService
     private async Task<(int Errors, int AvgMs)> TestSingleStrategyAsync(
         DpiStrategy strategy,
         (string Name, string Url)[] targets,
+        bool isFirstIteration,
         CancellationToken ct)
     {
         try
         {
-            await _engine.StartAsync(strategy, _store.Settings, null, ct);
+            await _engine.StartAsync(strategy, _store.Settings, null, ct, lightPerfFilter: false, unloadDriverBeforeStart: isFirstIteration);
             await Task.Delay(500, ct);
         }
         catch (Exception ex)
