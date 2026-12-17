@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ouRoute.App.Services;
+using ouRoute.App.Services.TgWsProxy;
 
 namespace ouRoute.App;
 
@@ -19,6 +20,7 @@ public partial class App : System.Windows.Application
     private CoreEngineService? _coreEngine;
     private VlessTunnelService? _tunnelService;
     private PacServerService? _pacServer;
+    private TgWsProxyService? _tgWsProxy;
     private MainWindow? _mainWindow;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -65,6 +67,7 @@ public partial class App : System.Windows.Application
         _coreEngine = new CoreEngineService(_logger);
         _tunnelService = new VlessTunnelService(_logger);
         _pacServer = new PacServerService(_logger, _store);
+        _tgWsProxy = new TgWsProxyService(_logger);
 
         // Orphan cleanup after crash or abrupt termination, plus cleanup of temp update installers
         CoreEngineService.KillOrphanCoreProcesses();
@@ -85,7 +88,7 @@ public partial class App : System.Windows.Application
 
         ThemeService.ApplyTheme(_store.Settings.Theme, null, _store.Settings.Palette);
 
-        _mainWindow = new MainWindow(_logger, _store, _coreEngine, _tunnelService, _pacServer, isAutostart);
+        _mainWindow = new MainWindow(_logger, _store, _coreEngine, _tunnelService, _pacServer, _tgWsProxy, isAutostart);
         MainWindow = _mainWindow;
 
         if (isAutostart && _store.Settings.StartMinimizedToTray)
@@ -134,6 +137,7 @@ public partial class App : System.Windows.Application
         try { _coreEngine?.Stop(); } catch { }
         try { _tunnelService?.Stop(); } catch { }
         try { _pacServer?.StopAndRestorePac(); } catch { }
+        try { _tgWsProxy?.Stop(); } catch { }
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         try { _singleInstanceMutex?.Dispose(); } catch { }
     }

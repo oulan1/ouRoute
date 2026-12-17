@@ -323,4 +323,47 @@ public sealed class CoreTests
         var bestOrder = StrategySorter.Sort(list, results, sortByBest: true);
         Assert.Equal(["s3", "s4", "s2", "s1"], bestOrder.Select(x => x.Id).ToArray());
     }
+
+    [Fact]
+    public void Aes256CtrTransform_MatchesNistSp80038aVectorAndStreamingSplit()
+    {
+        // NIST SP 800-38A F.5.5 CTR-AES256.Encrypt test vector
+        byte[] key = Convert.FromHexString("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4");
+        byte[] iv = Convert.FromHexString("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
+        byte[] plaintext = Convert.FromHexString(
+            "6bc1bee22e409f96e93d7e117393172a" +
+            "ae2d8a571e03ac9c9eb76fac45af8e51" +
+            "30c81c46a35ce411e5fbc1191a0a52ef" +
+            "f69f2445df4f9b17ad2b417be66c3710");
+        byte[] expectedCipher = Convert.FromHexString(
+            "601ec313775789a5b7a7f504bbf3d228" +
+            "f443e3ca4d62b59aca84e990cacaf5c5" +
+            "2b0930daa23de94ce87017ba2d84988d" +
+            "dfc9c58db67aada613c2dd08457941a6");
+
+        using (var enc = new Aes256CtrTransform(key, iv))
+        {
+            byte[] actual = enc.Transform(plaintext);
+            Assert.Equal(expectedCipher, actual);
+        }
+
+        // Streaming partial-chunk decryption must equal exact plaintext (e.g. 5 + 19 + 40 bytes)
+        using var dec = new Aes256CtrTransform(key, iv);
+        byte[] restored = new byte[expectedCipher.Length];
+        dec.Transform(expectedCipher.AsSpan(0, 5), restored.AsSpan(0, 5));
+        dec.Transform(expectedCipher.AsSpan(5, 19), restored.AsSpan(5, 19));
+        dec.Transform(expectedCipher.AsSpan(24, 40), restored.AsSpan(24, 40));
+        Assert.Equal(plaintext, restored);
+
+        // Counter wrap test across 64-bit boundary (lo = FFFF...FFFF)
+        byte[] wrapIv = Convert.FromHexString("0000000000000000ffffffffffffffff");
+        using var wrapA = new Aes256CtrTransform(key, wrapIv);
+        using var wrapB = new Aes256CtrTransform(key, wrapIv);
+        byte[] block2 = wrapA.Transform(new byte[32]);
+        byte[] seqA = new byte[16];
+        byte[] seqB = new byte[16];
+        wrapB.Transform(new byte[16], seqA);
+        wrapB.Transform(new byte[16], seqB);
+        Assert.Equal(block2[16..], seqB);
+    }
 }

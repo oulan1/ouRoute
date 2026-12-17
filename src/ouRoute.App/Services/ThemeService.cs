@@ -221,8 +221,14 @@ public static class ThemeService
 
     private static Color EnsureContrastText(Color bg)
     {
-        double luminance = (0.2126 * bg.R + 0.7152 * bg.G + 0.0722 * bg.B) / 255.0;
-        return luminance > 0.54 ? Color.FromRgb(12, 12, 16) : Color.FromRgb(250, 250, 252);
+        static double Linearize(byte c)
+        {
+            double s = c / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
+        double luminance = 0.2126 * Linearize(bg.R) + 0.7152 * Linearize(bg.G) + 0.0722 * Linearize(bg.B);
+        return luminance > 0.179 ? Color.FromRgb(16, 14, 24) : Color.FromRgb(250, 250, 252);
     }
 
     private static double GetSaturation(Color c) => RgbToHsl(c).S;

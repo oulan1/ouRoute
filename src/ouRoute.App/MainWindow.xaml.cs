@@ -13,6 +13,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using ouRoute.App.Services;
+using ouRoute.App.Services.TgWsProxy;
 using ouRoute.Shared.Crypto;
 using ouRoute.Shared.Models;
 using ouRoute.Shared.Services;
@@ -32,6 +33,7 @@ public partial class MainWindow : Window
     private readonly CoreEngineService _engine;
     private readonly VlessTunnelService _tunnelService;
     private readonly PacServerService _pacServer;
+    private readonly TgWsProxyService _tgWsProxy;
     private readonly SubscriptionService _subscription;
     private readonly GitHubSyncService _syncService;
     private readonly DeepCheckService _deepCheckService;
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _failedProxyIds = new(StringComparer.OrdinalIgnoreCase);
 
     private Forms.NotifyIcon? _trayIcon;
+    private Forms.ToolStripMenuItem? _trayTgProxyItem;
     private List<DpiStrategy> _freeStrategies = [];
     private List<ProxyServerEntry> _proxies = [];
     private ProxyServerEntry? _activeProxy;
@@ -60,7 +63,7 @@ public partial class MainWindow : Window
     private ReleaseUpdateInfo? _pendingUpdate;
     private string? _checkingStrategyId;
 
-    private enum NavPage { Home = 0, Services = 1, Settings = 2 }
+    private enum NavPage { Home = 0, TgProxy = 1, Services = 2, Settings = 3 }
     private NavPage _activePage = NavPage.Home;
 
     public MainWindow(
@@ -69,6 +72,7 @@ public partial class MainWindow : Window
         CoreEngineService engine,
         VlessTunnelService tunnelService,
         PacServerService pacServer,
+        TgWsProxyService tgWsProxy,
         bool startedFromAutostart)
     {
         _logger = logger;
@@ -76,6 +80,7 @@ public partial class MainWindow : Window
         _engine = engine;
         _tunnelService = tunnelService;
         _pacServer = pacServer;
+        _tgWsProxy = tgWsProxy;
         _startedFromAutostart = startedFromAutostart;
 
         _subscription = new SubscriptionService(_logger, _store);
@@ -99,6 +104,7 @@ public partial class MainWindow : Window
             if (_isConnected)
                 _ = HandleTunnelFailoverAsync();
         });
+        _tgWsProxy.StateChanged += () => Dispatcher.BeginInvoke(UpdateTgProxyUi);
 
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         NetworkChange.NetworkAddressChanged += OnNetworkChanged;
@@ -147,9 +153,14 @@ public partial class MainWindow : Window
 
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("Открыть ouRoute", null, (_, _) => Dispatcher.Invoke(RestoreFromTrayOrActivate));
+            _trayTgProxyItem = new Forms.ToolStripMenuItem("TG Proxy: Выкл");
+            _trayTgProxyItem.Click += (_, _) => Dispatcher.Invoke(() => _ = ToggleTgProxyFromTrayAsync());
+            menu.Items.Add(_trayTgProxyItem);
+            menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Остановить и выйти", null, (_, _) => Dispatcher.Invoke(() =>
             {
                 _ = DisconnectAsync();
+                _tgWsProxy.Stop();
                 _isClosingConfirmed = true;
                 Close();
             }));
@@ -181,6 +192,20 @@ public partial class MainWindow : Window
         EnableLogSwitch.IsChecked = _store.Settings.EnableDiagnosticsLog;
         AutostartSwitch.IsChecked = TaskSchedulerService.IsAutostartEnabled();
 
+        string ensuredSecret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
+        if (!string.Equals(ensuredSecret, _store.Settings.TgWsProxySecret, StringComparison.Ordinal))
+        {
+            _store.Settings.TgWsProxySecret = ensuredSecret;
+            _store.SaveSettings();
+        }
+        if (_store.Settings.TgWsProxyPort is < 1 or > 65535)
+        {
+            _store.Settings.TgWsProxyPort = 1443;
+            _store.SaveSettings();
+        }
+        TgProxyPortBox.Text = _store.Settings.TgWsProxyPort.ToString();
+        UpdateTgProxyUi();
+
         UpdateOptionalPanelsVisibility();
         UpdateModeButtons();
         UpdateIpSetButtons();
@@ -206,6 +231,9 @@ public partial class MainWindow : Window
             await SyncAllFromGitHubAsync(silent: true);
             await CheckReleaseUpdatesAsync();
         });
+
+        if (_store.Settings.TgWsProxyEnabled && !_tgWsProxy.IsRunning)
+            await SetTgProxyRunningAsync(true);
 
         if (_startedFromAutostart && _store.Settings.WasBypassActiveBeforeShutdown)
         {
@@ -250,6 +278,7 @@ public partial class MainWindow : Window
 
         if (_store.Settings.PerformanceModeEnabled)
         {
+            _tgWsProxy.Stop();
             _store.SaveSettings();
             _tickTimer.Stop();
             _trayIcon?.Dispose();
@@ -2279,6 +2308,10 @@ public partial class MainWindow : Window
 
             _engine.Stop();
             _tunnelService.Stop();
+            _tgWsProxy.Stop();
+            _store.Settings.TgWsProxyEnabled = false;
+            _store.SaveSettings();
+            UpdateTgProxyUi();
             CoreEngineService.KillOrphanCoreProcesses();
             CoreEngineService.UnloadWinDivertDriver();
             _pacServer.StopAndRestorePac();
@@ -2328,6 +2361,7 @@ public partial class MainWindow : Window
 
             _engine.Stop();
             _tunnelService.Stop();
+            _tgWsProxy.Stop();
             CoreEngineService.KillOrphanCoreProcesses();
             CoreEngineService.UnloadWinDivertDriver();
             _pacServer.StopAndRestorePac();
@@ -2433,6 +2467,161 @@ public partial class MainWindow : Window
 
     #endregion
 
+    #region TG WS Proxy
+
+    private async Task ToggleTgProxyFromTrayAsync()
+    {
+        bool desired = !_tgWsProxy.IsRunning;
+        await SetTgProxyRunningAsync(desired);
+    }
+
+    private async void TgProxySwitch_Click(object sender, RoutedEventArgs e)
+    {
+        bool desired = TgProxySwitch.IsChecked == true;
+        await SetTgProxyRunningAsync(desired);
+    }
+
+    private async Task SetTgProxyRunningAsync(bool enable)
+    {
+        TgProxySwitch.IsEnabled = false;
+        try
+        {
+            if (enable)
+            {
+                int port = int.TryParse(TgProxyPortBox.Text?.Trim(), out int parsed) && parsed is >= 1 and <= 65535
+                    ? parsed
+                    : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+
+                string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
+                _store.Settings.TgWsProxyPort = port;
+                _store.Settings.TgWsProxySecret = secret;
+                TgProxyPortBox.Text = port.ToString();
+
+                await _tgWsProxy.StartAsync(port, secret);
+                _store.Settings.TgWsProxyEnabled = _tgWsProxy.IsRunning;
+                _store.SaveSettings();
+            }
+            else
+            {
+                _tgWsProxy.Stop();
+                _store.Settings.TgWsProxyEnabled = false;
+                _store.SaveSettings();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Ошибка переключения TG WS Proxy: {ex.Message}");
+            _store.Settings.TgWsProxyEnabled = false;
+            _store.SaveSettings();
+        }
+        finally
+        {
+            TgProxySwitch.IsEnabled = true;
+            UpdateTgProxyUi();
+        }
+    }
+
+    private async void ApplyTgPortButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(TgProxyPortBox.Text?.Trim(), out int port) || port is < 1024 or > 65535)
+        {
+            TgProxyPortBox.Text = (_store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443).ToString();
+            _logger.Warn("TG Proxy: укажите порт от 1024 до 65535.");
+            return;
+        }
+
+        _store.Settings.TgWsProxyPort = port;
+        _store.SaveSettings();
+
+        if (_tgWsProxy.IsRunning)
+            await SetTgProxyRunningAsync(true);
+        else
+            UpdateTgProxyUi();
+    }
+
+    private async void ConnectTelegramButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_tgWsProxy.IsRunning)
+            await SetTgProxyRunningAsync(true);
+
+        if (!_tgWsProxy.IsRunning)
+            return;
+
+        string url = _tgWsProxy.GetTgProxyUrl(_store.Settings.TgWsProxyPort, _store.Settings.TgWsProxySecret);
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn($"Не удалось открыть ссылку Telegram: {ex.Message}");
+        }
+    }
+
+    private async void CopyTgLinkButton_Click(object sender, RoutedEventArgs e)
+    {
+        int port = _tgWsProxy.IsRunning
+            ? _tgWsProxy.Port
+            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+        string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
+        string url = _tgWsProxy.GetTgProxyUrl(port, secret);
+        try
+        {
+            System.Windows.Clipboard.SetText(url);
+            CopyTgLinkBtn.Content = "Скопировано";
+            await Task.Delay(1400);
+            CopyTgLinkBtn.Content = "Копировать данные";
+        }
+        catch { }
+    }
+
+    private void UpdateTgProxyUi()
+    {
+        if (TgProxyStatusDot is null) return;
+
+        int port = _tgWsProxy.IsRunning
+            ? _tgWsProxy.Port
+            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+
+        string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
+        if (!string.Equals(secret, _store.Settings.TgWsProxySecret, StringComparison.Ordinal))
+        {
+            _store.Settings.TgWsProxySecret = secret;
+            _store.SaveSettings();
+        }
+
+        TgProxySwitch.IsChecked = _tgWsProxy.IsRunning;
+
+        if (_tgWsProxy.IsRunning)
+        {
+            TgProxyStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+            TgProxyStatusTitle.Text = $"Активен · 127.0.0.1:{port}";
+            TgProxyStatusSub.Text = _tgWsProxy.ActiveConnections > 0
+                ? $"WS-мост работает · активных соединений: {_tgWsProxy.ActiveConnections}"
+                : "Нативный WebSocket-мост работает · можно подключать Telegram";
+        }
+        else if (!string.IsNullOrEmpty(_tgWsProxy.LastError))
+        {
+            TgProxyStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+            TgProxyStatusTitle.Text = "Ошибка запуска";
+            TgProxyStatusSub.Text = _tgWsProxy.LastError;
+        }
+        else
+        {
+            TgProxyStatusDot.Fill = (Brush)FindResource("MdMutedBrush");
+            TgProxyStatusTitle.Text = "Отключён";
+            TgProxyStatusSub.Text = "Бесплатный нативный MTProto WebSocket-прокси без сторонних процессов";
+        }
+
+        TgProxyEndpointText.Text = $"127.0.0.1:{port}";
+        TgProxySecretText.Text = $"dd{secret}";
+
+        if (_trayTgProxyItem is not null)
+            _trayTgProxyItem.Text = _tgWsProxy.IsRunning ? $"TG Proxy: Вкл (:{port})" : "TG Proxy: Выкл";
+    }
+
+    #endregion
+
     #region Navigation, Adaptive Layout & Safe Exit
 
     private void NavButton_Click(object sender, RoutedEventArgs e)
@@ -2448,14 +2637,18 @@ public partial class MainWindow : Window
         _activePage = page;
 
         HomeView.Visibility = page == NavPage.Home ? Visibility.Visible : Visibility.Collapsed;
+        TgProxyView.Visibility = page == NavPage.TgProxy ? Visibility.Visible : Visibility.Collapsed;
         ServicesView.Visibility = page == NavPage.Services ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = page == NavPage.Settings ? Visibility.Visible : Visibility.Collapsed;
 
         StyleNavButton(NavHomeBtn, page == NavPage.Home);
+        StyleNavButton(NavTgProxyBtn, page == NavPage.TgProxy);
         StyleNavButton(NavServicesBtn, page == NavPage.Services);
         StyleNavButton(NavSettingsBtn, page == NavPage.Settings);
 
-        if (page == NavPage.Services)
+        if (page == NavPage.TgProxy)
+            UpdateTgProxyUi();
+        else if (page == NavPage.Services)
             RebuildServicesView();
         else if (page == NavPage.Settings)
             RefreshAnalyticsUi();
@@ -2464,12 +2657,14 @@ public partial class MainWindow : Window
         {
             UIElement activeEl = page switch
             {
+                NavPage.TgProxy => TgProxyView,
                 NavPage.Services => ServicesView,
                 NavPage.Settings => SettingsView,
                 _ => HomeView
             };
             TranslateTransform activeTrans = page switch
             {
+                NavPage.TgProxy => TgProxyViewTrans,
                 NavPage.Services => ServicesViewTrans,
                 NavPage.Settings => SettingsViewTrans,
                 _ => HomeViewTrans
@@ -2490,6 +2685,7 @@ public partial class MainWindow : Window
 
         RailHeaderLabel.Visibility = vis;
         NavHomeLabel.Visibility = vis;
+        NavTgProxyLabel.Visibility = vis;
         NavServicesLabel.Visibility = vis;
         NavSettingsLabel.Visibility = vis;
 
@@ -2560,7 +2756,7 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
-        ExitConfirmMessage.Text = _isConnected
+        ExitConfirmMessage.Text = (_isConnected || _tgWsProxy.IsRunning)
             ? "Вы уверены, что хотите закрыть ouRoute? Активное соединение и обход будут автоматически остановлены"
             : "Закрыть ouRoute?";
         ShowOverlayAnimated(ExitConfirmOverlay);
@@ -2574,6 +2770,7 @@ public partial class MainWindow : Window
     private async void ConfirmExitButton_Click(object sender, RoutedEventArgs e)
     {
         ExitConfirmOverlay.Visibility = Visibility.Collapsed;
+        _tgWsProxy.Stop();
         await DisconnectAsync();
         _isClosingConfirmed = true;
         Close();

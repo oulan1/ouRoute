@@ -3,6 +3,7 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
+using ouRoute.App.Services.TgWsProxy;
 using ouRoute.Shared.Models;
 
 namespace ouRoute.App.Services;
@@ -51,6 +52,7 @@ public static class PerfConsoleHost
     private static CoreEngineService? _engine;
     private static VlessTunnelService? _tunnel;
     private static PacServerService? _pac;
+    private static TgWsProxyService? _tgWsProxy;
     private static SettingsStore? _store;
     private static SubscriptionService? _subscription;
     private static DpiStrategy? _activeStrategy;
@@ -79,6 +81,7 @@ public static class PerfConsoleHost
         _engine = new CoreEngineService(logger);
         _tunnel = new VlessTunnelService(logger);
         _pac = new PacServerService(logger, _store);
+        _tgWsProxy = new TgWsProxyService(logger);
 
         CoreEngineService.KillOrphanCoreProcesses();
         _pac.RecoverOrphanedPacOnStartup();
@@ -157,6 +160,14 @@ public static class PerfConsoleHost
             RenderPurpleBanner(mode, _activeStrategy?.Name ?? "—", "запуск...");
 
             StartInitialAsync(mode).GetAwaiter().GetResult();
+
+            if (_store.Settings.TgWsProxyEnabled)
+            {
+                string tgSecret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
+                _store.Settings.TgWsProxySecret = tgSecret;
+                int tgPort = _store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443;
+                _tgWsProxy.StartAsync(tgPort, tgSecret).GetAwaiter().GetResult();
+            }
 
             RenderPurpleBanner(
                 mode,
@@ -340,6 +351,7 @@ public static class PerfConsoleHost
             try { _engine?.Stop(); } catch { }
             try { _tunnel?.Stop(); } catch { }
             try { _pac?.StopAndRestorePac(); } catch { }
+            try { _tgWsProxy?.Stop(); } catch { }
 
             if (_store is not null)
             {
@@ -435,6 +447,8 @@ public static class PerfConsoleHost
             Console.WriteLine($"  Профиль:   {p1}{strategyName}{rst}");
         if (mode is ConnectionMode.Proxy or ConnectionMode.Smart)
             Console.WriteLine($"  VLESS:     {p1}{proxyName}{rst}");
+        if (_tgWsProxy is { IsRunning: true })
+            Console.WriteLine($"  TG Proxy:  {ok}● 127.0.0.1:{_tgWsProxy.Port}{rst}");
         Console.WriteLine();
         Console.WriteLine($"{dim}  Нажмите {p1}[Q]{dim} или закройте окно {p1}[X]{dim}, чтобы остановить обход{rst}");
         Console.WriteLine($"{dim}  и вернуться в интерфейс ouRoute.{rst}");

@@ -191,7 +191,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="ouRoute" FontSize="22" FontWeight="SemiBold"/>
                             <Border Background="#1D1B29" CornerRadius="6" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="v1.1.0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                <TextBlock Text="v1.1.1" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
                             </Border>
                         </StackPanel>
                         <TextBlock Text="by ouForge" FontSize="12.5" Foreground="#8C8C9E" Margin="0,2,0,0"/>
