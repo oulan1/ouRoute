@@ -314,6 +314,7 @@
                                 <ListBox x:Name="HomeProxiesListBox" Grid.Row="1" MaxHeight="145" Background="Transparent" BorderThickness="0"
                                          Foreground="{DynamicResource MdOnSurfaceBrush}"
                                          svc:SmoothScrollHelper.IsEnabled="True"
+                                         ScrollViewer.CanContentScroll="False"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          SelectionChanged="HomeProxiesListBox_SelectionChanged">
                                     <ListBox.ItemContainerStyle>
@@ -373,6 +374,7 @@
                                          Background="Transparent" BorderThickness="0"
                                          Foreground="{DynamicResource MdOnSurfaceBrush}"
                                          svc:SmoothScrollHelper.IsEnabled="True"
+                                         ScrollViewer.CanContentScroll="False"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          SelectionChanged="StrategiesListBox_SelectionChanged">
                                     <ListBox.ItemContainerStyle>
