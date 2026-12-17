@@ -1,15 +1,17 @@
+using System.Text;
 using ouRoute.Shared.Models;
 
 namespace ouRoute.Shared.Services;
 
 /// <summary>
-/// Automatically names and numbers proxy servers per country: "<Страна> #<N>".
+/// Automatically names and numbers proxy servers per country: "<Flag> <Страна> #<N>".
 /// </summary>
 public static class ProxyNamingService
 {
     public static readonly IReadOnlyDictionary<string, string> CountryNamesRu =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["RU"] = "Россия",
             ["DE"] = "Германия",
             ["NL"] = "Нидерланды",
             ["US"] = "США",
@@ -44,6 +46,8 @@ public static class ProxyNamingService
             ["IL"] = "Израиль",
             ["HK"] = "Гонконг",
             ["KR"] = "Южная Корея",
+            ["UA"] = "Украина",
+            ["BY"] = "Беларусь",
             ["EU"] = "Европа"
         };
 
@@ -61,8 +65,26 @@ public static class ProxyNamingService
         return "Европа";
     }
 
+    public static string CountryCodeToFlagEmoji(string? countryCode)
+    {
+        if (string.IsNullOrWhiteSpace(countryCode))
+            return "🌐";
+
+        string cc = countryCode.Trim().ToUpperInvariant();
+        if (cc == "UK") cc = "GB";
+        if (cc.Length != 2 || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z')
+            return "🌐";
+
+        if (cc == "EU")
+            return "🇪🇺";
+
+        int first = 0x1F1E6 + (cc[0] - 'A');
+        int second = 0x1F1E6 + (cc[1] - 'A');
+        return char.ConvertFromUtf32(first) + char.ConvertFromUtf32(second);
+    }
+
     /// <summary>
-    /// Recomputes "<Country> #<N>" sequentially within each country while keeping existing server IDs stable.
+    /// Recomputes "<Flag> <Country> #<N>" sequentially within each country while keeping existing server IDs stable.
     /// </summary>
     public static void RenumberAll(IList<ProxyServerEntry> servers)
     {
@@ -74,11 +96,19 @@ public static class ProxyNamingService
                 ? ResolveCountryNameRu(server.CountryCode)
                 : server.Country.Trim();
 
+            string flag = string.IsNullOrWhiteSpace(server.CountryFlag)
+                ? CountryCodeToFlagEmoji(server.CountryCode)
+                : server.CountryFlag.Trim();
+
             server.Country = country;
+            server.CountryFlag = flag;
+
             counters.TryGetValue(country, out int current);
             current++;
             counters[country] = current;
-            server.Name = $"{country} #{current}";
+            server.Name = string.IsNullOrWhiteSpace(flag)
+                ? $"{country} #{current}"
+                : $"{flag} {country} #{current}";
         }
     }
 

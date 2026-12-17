@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Text;
 using ouRoute.Shared.Crypto;
 using ouRoute.Shared.Models;
@@ -78,7 +79,7 @@ public sealed class SubscriptionService
         ReloadInMemoryProVaults();
     }
 
-    public ActivationOutcome ActivateKey(string rawKey)
+    public async Task<ActivationOutcome> ActivateKeyAsync(string rawKey, CancellationToken ct = default)
     {
         if (!LicenseCodec.TryVerifyAndDecode(rawKey, CurrentRid, out var payload, out string err))
             return new ActivationOutcome(false, err, null, 0);
@@ -86,10 +87,36 @@ public sealed class SubscriptionService
         if (_redeemedKeys.IsRedeemed(payload!.KeyIdHex))
             return new ActivationOutcome(false, "Этот ключ уже был использован на данном устройстве.", null, 0);
 
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        // Enforce key expiry date ONLY when bit 2 (ActivationExpiresOnUtc) is embedded in the key
+        if (payload.ActivationExpiresOnUtc.HasValue)
+        {
+            var trustedUtc = await FetchTrustedUtcDateAsync(ct);
+            if (!trustedUtc.HasValue)
+            {
+                return new ActivationOutcome(
+                    false,
+                    "Этот ключ ограничен по сроку активации. Подключите интернет для проверки текущей даты UTC и повторите.",
+                    null,
+                    0);
+            }
+
+            now = trustedUtc.Value;
+            var utcDate = DateOnly.FromDateTime(now.UtcDateTime);
+            if (utcDate > payload.ActivationExpiresOnUtc.Value)
+            {
+                return new ActivationOutcome(
+                    false,
+                    $"Срок активации этого ключа истёк {payload.ActivationExpiresOnUtc.Value:dd.MM.yyyy} (UTC).",
+                    null,
+                    0);
+            }
+        }
+
         _redeemedKeys.MarkRedeemed(payload.KeyIdHex);
 
         var sub = _store.Subscription;
-        var now = DateTimeOffset.UtcNow;
 
         if (sub.Status == SubscriptionStatus.Active && sub.ExpiresAtUtc.HasValue && sub.ExpiresAtUtc.Value > now)
         {
@@ -120,6 +147,36 @@ public sealed class SubscriptionService
 
         _logger.Info($"Активирован Pro-ключ (+{payload.Days} дн., KeyId={payload.KeyIdHex}). Отсчёт начнётся после первого успешного Pro-подключения.");
         return new ActivationOutcome(true, string.Empty, payload.CustomMessage, payload.Days);
+    }
+
+    public static async Task<DateTimeOffset?> FetchTrustedUtcDateAsync(CancellationToken ct = default)
+    {
+        string[] hosts =
+        [
+            "https://ya.ru/",
+            "https://cdn.jsdelivr.net/",
+            "https://github.com/"
+        ];
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("ouRoute-ClockCheck/1.1");
+
+        foreach (string url in hosts)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Head, url);
+                using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (resp.Headers.Date.HasValue)
+                    return resp.Headers.Date.Value.ToUniversalTime();
+            }
+            catch
+            {
+                // try next host
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

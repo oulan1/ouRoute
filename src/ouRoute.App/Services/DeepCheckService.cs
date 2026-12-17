@@ -64,19 +64,21 @@ public sealed class DeepCheckService
             var strat = strategies[i];
             progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
-            int errors = await TestSingleStrategyAsync(strat, DeepTargets, ct);
+            var (errors, avgMs) = await TestSingleStrategyAsync(strat, DeepTargets, ct);
             var res = new DeepCheckResult
             {
                 StrategyId = strat.Id,
                 Errors = errors,
                 TotalChecks = DeepTargets.Length,
+                AverageLatencyMs = avgMs,
                 CheckedAtUtc = DateTimeOffset.UtcNow
             };
             results[strat.Id] = res;
             _store.Settings.DeepCheckResults[strat.Id] = res;
             _store.SaveSettings();
 
-            _logger.Info($"Глубокая проверка [{strat.Name}]: {errors} ошибок из {DeepTargets.Length}.");
+            string msInfo = avgMs > 0 ? $" · ~{avgMs} мс" : string.Empty;
+            _logger.Info($"Глубокая проверка [{strat.Name}]: {errors} ошибок из {DeepTargets.Length}{msInfo}.");
             progress?.Report(new DeepCheckProgress(i + 1, strategies.Count, strat.Id, strat.Name, res));
         }
 
@@ -98,7 +100,7 @@ public sealed class DeepCheckService
             var strat = strategies[i];
             progress?.Report(new DeepCheckProgress(i, strategies.Count, strat.Id, strat.Name, null));
 
-            int errors = await TestSingleStrategyAsync(strat, QuickTargets, ct);
+            var (errors, _) = await TestSingleStrategyAsync(strat, QuickTargets, ct);
             if (errors < bestErrors)
             {
                 bestErrors = errors;
@@ -152,7 +154,22 @@ public sealed class DeepCheckService
         return false;
     }
 
-    private async Task<int> TestSingleStrategyAsync(
+    public static async Task<bool> CheckQuickConnectivityAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(4) };
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+            using var resp = await http.GetAsync("https://www.gstatic.com/generate_204", HttpCompletionOption.ResponseHeadersRead, ct);
+            return (int)resp.StatusCode is 200 or 204 or 301 or 302;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<(int Errors, int AvgMs)> TestSingleStrategyAsync(
         DpiStrategy strategy,
         (string Name, string Url)[] targets,
         CancellationToken ct)
@@ -165,12 +182,15 @@ public sealed class DeepCheckService
         catch (Exception ex)
         {
             _logger.Warn($"Ошибка запуска {strategy.Name} при проверке: {ex.Message}");
-            return targets.Length;
+            return (targets.Length, 0);
         }
 
         var tasks = targets.Select(t => ProbeTargetZapretStyleAsync(t.Url, ct));
-        bool[] outcomes = await Task.WhenAll(tasks);
-        return outcomes.Count(ok => !ok);
+        var outcomes = await Task.WhenAll(tasks);
+        int errors = outcomes.Count(o => !o.Ok);
+        var okLatencies = outcomes.Where(o => o.Ok && o.AvgMs > 0).Select(o => o.AvgMs).ToList();
+        int avgMs = okLatencies.Count > 0 ? (int)Math.Round(okLatencies.Average()) : 0;
+        return (errors, avgMs);
     }
 
     /// <summary>
@@ -179,7 +199,7 @@ public sealed class DeepCheckService
     /// UNSUP is ignored (just like YouTubeVideoRedirect HTTP:UNSUP in zapret),
     /// while SSL hijacks or connection failures count as target errors.
     /// </summary>
-    private static async Task<bool> ProbeTargetZapretStyleAsync(string url, CancellationToken ct)
+    private static async Task<(bool Ok, int AvgMs)> ProbeTargetZapretStyleAsync(string url, CancellationToken ct)
     {
         if (!File.Exists(CurlPath))
             return await ProbeWithHttpClientFallbackAsync(url, ct);
@@ -193,10 +213,11 @@ public sealed class DeepCheckService
 
         int validSuccesses = 0;
         int failures = 0;
+        long totalMs = 0;
 
         foreach (var proto in protocolArgs)
         {
-            var (exit, stderr) = await RunCurlHeadAsync(url, proto, ct);
+            var (exit, stderr, elapsedMs) = await RunCurlHeadAsync(url, proto, ct);
 
             bool dnsOrSslHijack = Regex.IsMatch(
                 stderr,
@@ -216,16 +237,23 @@ public sealed class DeepCheckService
                 continue; // UNSUP is not an error in zapret
 
             if (exit == 0)
+            {
                 validSuccesses++;
+                totalMs += elapsedMs;
+            }
             else
+            {
                 failures++;
+            }
         }
 
         // Target is considered passing if it had no errors (and at least one protocol succeeded)
-        return failures == 0 && validSuccesses > 0;
+        bool ok = failures == 0 && validSuccesses > 0;
+        int avg = validSuccesses > 0 ? (int)Math.Max(1, totalMs / validSuccesses) : 0;
+        return (ok, avg);
     }
 
-    private static async Task<(int ExitCode, string Stderr)> RunCurlHeadAsync(string url, string[] extraArgs, CancellationToken ct)
+    private static async Task<(int ExitCode, string Stderr, long ElapsedMs)> RunCurlHeadAsync(string url, string[] extraArgs, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
@@ -255,34 +283,38 @@ public sealed class DeepCheckService
 
         try
         {
+            var sw = Stopwatch.StartNew();
             using var proc = Process.Start(psi);
-            if (proc is null) return (-1, "Failed to start curl");
+            if (proc is null) return (-1, "Failed to start curl", 0);
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(5));
             string err = await proc.StandardError.ReadToEndAsync(cts.Token);
             await proc.WaitForExitAsync(cts.Token);
-            return (proc.ExitCode, err);
+            sw.Stop();
+            return (proc.ExitCode, err, sw.ElapsedMilliseconds);
         }
         catch
         {
-            return (-1, "Timeout");
+            return (-1, "Timeout", 0);
         }
     }
 
-    private static async Task<bool> ProbeWithHttpClientFallbackAsync(string url, CancellationToken ct)
+    private static async Task<(bool Ok, int AvgMs)> ProbeWithHttpClientFallbackAsync(string url, CancellationToken ct)
     {
         try
         {
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(3.5) };
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
             using var req = new HttpRequestMessage(HttpMethod.Head, url);
+            var sw = Stopwatch.StartNew();
             using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            return (int)resp.StatusCode < 500;
+            sw.Stop();
+            return ((int)resp.StatusCode < 500, (int)sw.ElapsedMilliseconds);
         }
         catch
         {
-            return false;
+            return (false, 0);
         }
     }
 }

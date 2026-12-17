@@ -10,11 +10,20 @@
     <LangVersion>12</LangVersion>
     <ApplicationIcon>..\..\assets\ouRoute.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>ouRoute.App.Program</StartupObject>
     <AssemblyName>ouRoute</AssemblyName>
-    <Version>1.0.9</Version>
+    <Version>1.1.0</Version>
     <Company>ouForge</Company>
     <Product>ouRoute</Product>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <Page Include="App.xaml" />
+  </ItemGroup>
   <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />

@@ -120,27 +120,25 @@ public sealed class CoreTests
             [
                 new ProxyServerEntry
                 {
-                    Id = "srv1",
-                    Name = "Германия #1",
+                    Id = "vless-de-1",
+                    Name = "🇩🇪 Германия #1",
                     Country = "Германия",
                     CountryCode = "DE",
+                    CountryFlag = "🇩🇪",
                     Host = "de1.example.com",
-                    HttpPort = 3071,
-                    Socks5Port = 3072,
-                    Username = "u",
-                    Password = "p"
+                    Port = 443,
+                    VlessUri = "vless://11111111-1111-4111-8111-111111111111@de1.example.com:443?security=reality&encryption=none&pbk=abc&fp=firefox&type=tcp&flow=xtls-rprx-vision&sni=example.com&sid=01020304#DE"
                 },
                 new ProxyServerEntry
                 {
-                    Id = "srv2",
-                    Name = "Нидерланды #1",
+                    Id = "vless-nl-1",
+                    Name = "🇳🇱 Нидерланды #1",
                     Country = "Нидерланды",
                     CountryCode = "NL",
+                    CountryFlag = "🇳🇱",
                     Host = "nl.example.com",
-                    HttpPort = null,
-                    Socks5Port = 1080,
-                    Username = "u2",
-                    Password = "p2"
+                    Port = 443,
+                    VlessUri = "vless://22222222-2222-4222-8222-222222222222@nl.example.com:443?security=tls&type=ws&path=%2Fws#NL"
                 }
             ]
         };
@@ -151,8 +149,9 @@ public sealed class CoreTests
 
         var decProxies = VaultCrypto.DecryptJson<ProxyCatalog>(encProxies, master);
         Assert.Equal(2, decProxies.Servers.Count);
-        Assert.Null(decProxies.Servers[1].HttpPort);
-        Assert.Equal(1080, decProxies.Servers[1].Socks5Port);
+        Assert.Equal("de1.example.com", decProxies.Servers[0].Host);
+        Assert.Equal(443, decProxies.Servers[1].Port);
+        Assert.Contains("nl.example.com", decProxies.Servers[1].VlessUri);
 
         var proStrategies = new StrategyCatalog
         {
@@ -182,16 +181,64 @@ public sealed class CoreTests
     public void ProxyNamingService_NumbersIndependentlyPerCountryAndRenumbersOnDelete()
     {
         var list = new List<ProxyServerEntry>();
-        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "a", Country = "Германия", CountryCode = "DE" });
-        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "b", Country = "Нидерланды", CountryCode = "NL" });
-        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "c", Country = "Германия", CountryCode = "DE" });
-        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "d", Country = "Германия", CountryCode = "DE" });
+        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "a", Country = "Германия", CountryCode = "DE", CountryFlag = "🇩🇪" });
+        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "b", Country = "Нидерланды", CountryCode = "NL", CountryFlag = "🇳🇱" });
+        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "c", Country = "Германия", CountryCode = "DE", CountryFlag = "🇩🇪" });
+        ProxyNamingService.AddAndRenumber(list, new ProxyServerEntry { Id = "d", Country = "Германия", CountryCode = "DE", CountryFlag = "🇩🇪" });
 
-        Assert.Equal(["Германия #1", "Нидерланды #1", "Германия #2", "Германия #3"], list.Select(x => x.Name).ToArray());
+        Assert.Equal(["🇩🇪 Германия #1", "🇳🇱 Нидерланды #1", "🇩🇪 Германия #2", "🇩🇪 Германия #3"], list.Select(x => x.Name).ToArray());
 
         Assert.True(ProxyNamingService.RemoveAndRenumber(list, "a"));
-        Assert.Equal(["Нидерланды #1", "Германия #1", "Германия #2"], list.Select(x => x.Name).ToArray());
+        Assert.Equal(["🇳🇱 Нидерланды #1", "🇩🇪 Германия #1", "🇩🇪 Германия #2"], list.Select(x => x.Name).ToArray());
         Assert.Equal("c", list[1].Id); // stable IDs preserved
+    }
+
+    [Fact]
+    public void VlessParser_ParsesRealityUriAndBuildsLocalHttpXrayConfig()
+    {
+        const string uri = "vless://00000000-0000-4000-8000-000000000000@edge.example.invalid:443?security=reality&encryption=none&pbk=DUMMY_PUBLIC_KEY_FOR_UNIT_TEST_ONLY_0123456&headerType=none&fp=firefox&allowinsecure=0&type=tcp&flow=xtls-rprx-vision&sni=edge.example.invalid&sid=a1b2c3d4#%2315+%7C+%F0%9F%92%8E+RU+%F0%9F%87%B7%F0%9F%87%BA+TestNode";
+        bool ok = VlessParser.TryParse(uri, out var parsed, out string err);
+        Assert.True(ok, err);
+        Assert.NotNull(parsed);
+        Assert.Equal("00000000-0000-4000-8000-000000000000", parsed!.Uuid);
+        Assert.Equal("edge.example.invalid", parsed.Host);
+        Assert.Equal(443, parsed.Port);
+        Assert.Equal("RU", parsed.ExtractedCountryCode);
+        Assert.Equal("🇷🇺", parsed.ExtractedCountryFlag);
+        Assert.Equal("reality", parsed.Security);
+
+        string json = VlessParser.BuildXrayHttpConfigJson(parsed, 18080);
+        Assert.Contains("\"port\":18080", json);
+        Assert.Contains("\"protocol\":\"http\"", json);
+        Assert.Contains("\"protocol\":\"vless\"", json);
+        Assert.Contains("DUMMY_PUBLIC_KEY_FOR_UNIT_TEST_ONLY_0123456", json);
+        Assert.Contains("a1b2c3d4", json);
+        Assert.Contains("xtls-rprx-vision", json);
+    }
+
+    [Fact]
+    public void LicenseCodec_ActivationExpiryBit2_RoundTripsAndRejectsExpiredUtcDate()
+    {
+        var (priv, pub) = LicenseCodec.GenerateEd25519KeyPair();
+        string pubB64 = Convert.ToBase64String(pub);
+        byte[] master = new byte[16];
+        RandomNumberGenerator.Fill(master);
+
+        const string rid = "ABCD-1234-EF90";
+        var expiresOn = new DateOnly(2026, 12, 24);
+        string key = LicenseCodec.CreateKey(priv, rid, 30, master, customMessage: null, activationExpiresOnUtc: expiresOn);
+
+        bool ok = LicenseCodec.TryVerifyAndDecode(key, rid, out var decoded, out string err, pubB64);
+        Assert.True(ok, err);
+        Assert.NotNull(decoded);
+        Assert.Equal(expiresOn, decoded!.ActivationExpiresOnUtc);
+        Assert.True(new DateOnly(2026, 12, 20) <= decoded.ActivationExpiresOnUtc!.Value);
+        Assert.True(new DateOnly(2026, 12, 25) > decoded.ActivationExpiresOnUtc!.Value);
+
+        // Key without bit 2 returns null ActivationExpiresOnUtc (remains offline)
+        string unlimitedKey = LicenseCodec.CreateKey(priv, rid, 30, master);
+        Assert.True(LicenseCodec.TryVerifyAndDecode(unlimitedKey, rid, out var decodedUnlimited, out _, pubB64));
+        Assert.Null(decodedUnlimited!.ActivationExpiresOnUtc);
     }
 
     [Fact]
@@ -200,7 +247,7 @@ public sealed class CoreTests
         string tempFile = Path.Combine(Path.GetTempPath(), $"ouroute_test_keys_{Guid.NewGuid():N}.dat");
         try
         {
-            var store = new RedeemedKeyStore(tempFile, useRegistry: false);
+            var store = new RedeemedKeyStore(tempFile);
             Assert.False(store.IsRedeemed("0102030405060708"));
             store.MarkRedeemed("0102030405060708");
             Assert.True(store.IsRedeemed("0102030405060708"));
@@ -250,5 +297,30 @@ public sealed class CoreTests
         // 30d - (3d 5h 18m 42s) = 26d 18h 41m 18s
         Assert.Equal("26 дн. 18 ч. 41 мин.", state.FormatRemainingCountdown(check));
         Assert.Equal("0 дн. 00 ч. 00 мин.", state.FormatRemainingCountdown(start.AddDays(31)));
+    }
+
+    [Fact]
+    public void StrategySorter_SortsByErrorsThenLatency_UntestedLast()
+    {
+        var list = new List<DpiStrategy>
+        {
+            new() { Id = "s1", Name = "Untested" },
+            new() { Id = "s2", Name = "HighErr" },
+            new() { Id = "s3", Name = "FastZeroErr" },
+            new() { Id = "s4", Name = "SlowZeroErr" }
+        };
+
+        var results = new Dictionary<string, DeepCheckResult>
+        {
+            ["s2"] = new() { StrategyId = "s2", Errors = 3, TotalChecks = 12, AverageLatencyMs = 80 },
+            ["s3"] = new() { StrategyId = "s3", Errors = 0, TotalChecks = 12, AverageLatencyMs = 120 },
+            ["s4"] = new() { StrategyId = "s4", Errors = 0, TotalChecks = 12, AverageLatencyMs = 260 }
+        };
+
+        var defaultOrder = StrategySorter.Sort(list, results, sortByBest: false);
+        Assert.Equal(["s1", "s2", "s3", "s4"], defaultOrder.Select(x => x.Id).ToArray());
+
+        var bestOrder = StrategySorter.Sort(list, results, sortByBest: true);
+        Assert.Equal(["s3", "s4", "s2", "s1"], bestOrder.Select(x => x.Id).ToArray());
     }
 }

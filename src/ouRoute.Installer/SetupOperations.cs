@@ -59,7 +59,7 @@ public static class SetupOperations
 
     public static void StopRunningProcesses()
     {
-        foreach (string name in new[] { "ouCore", "ouRoute" })
+        foreach (string name in new[] { "ouCore", "ouTunnel", "ouRoute" })
         {
             try
             {
@@ -354,6 +354,28 @@ public static class SetupOperations
         }
     }
 
+    public static void ScheduleInstallerSelfDelete()
+    {
+        try
+        {
+            string? selfExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(selfExe) || !File.Exists(selfExe))
+                return;
+            if (string.Equals(Path.GetFileName(selfExe), "Uninstall.exe", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c ping 127.0.0.1 -n 3 >nul & del /f /q \"{selfExe}\"",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+        }
+        catch { }
+    }
+
     private static string ResolveExistingInstallDir()
     {
         try
@@ -386,7 +408,7 @@ public static class SetupOperations
         if (key is null) return;
         key.SetValue("DisplayName", "ouRoute", RegistryValueKind.String);
         key.SetValue("Publisher", "ouForge", RegistryValueKind.String);
-        key.SetValue("DisplayVersion", "1.0.9", RegistryValueKind.String);
+        key.SetValue("DisplayVersion", "1.1.0", RegistryValueKind.String);
         key.SetValue("DisplayIcon", $"\"{Path.Combine(installDir, "ouRoute.exe")}\",0", RegistryValueKind.String);
         key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall", RegistryValueKind.String);

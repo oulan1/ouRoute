@@ -82,6 +82,8 @@ public partial class InstallerWindow : Window
         {
             if (!_isUninstall && LaunchAfterInstallCheck.IsChecked == true)
                 SetupOperations.LaunchInstalledApp(InstallPathBox.Text.Trim());
+            if (!_isUninstall && DeleteInstallerAfterCheck.IsChecked == true)
+                SetupOperations.ScheduleInstallerSelfDelete();
             Close();
             return;
         }

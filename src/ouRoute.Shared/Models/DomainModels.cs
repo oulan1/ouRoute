@@ -23,6 +23,16 @@ public enum ThemePreference
     Light
 }
 
+public enum ThemePalette
+{
+    System,
+    Lavender,
+    Sage,
+    Ocean,
+    Terracotta,
+    Monochrome
+}
+
 public enum SubscriptionStatus
 {
     None,
@@ -88,45 +98,46 @@ public sealed class ProxyServerEntry
     [JsonPropertyName("countryCode")]
     public string CountryCode { get; set; } = "EU";
 
+    [JsonPropertyName("countryFlag")]
+    public string CountryFlag { get; set; } = string.Empty;
+
     [JsonPropertyName("orderNote")]
     public string? OrderNote { get; set; }
 
     [JsonPropertyName("host")]
     public string Host { get; set; } = string.Empty;
 
-    [JsonPropertyName("httpPort")]
-    public int? HttpPort { get; set; }
+    [JsonPropertyName("port")]
+    public int Port { get; set; } = 443;
 
-    [JsonPropertyName("socks5Port")]
-    public int? Socks5Port { get; set; }
-
-    [JsonPropertyName("username")]
-    public string Username { get; set; } = string.Empty;
-
-    [JsonPropertyName("password")]
-    public string Password { get; set; } = string.Empty;
+    [JsonPropertyName("vlessUri")]
+    public string VlessUri { get; set; } = string.Empty;
 
     [JsonIgnore]
-    public bool HasSocks5 => Socks5Port is > 0 and <= 65535;
+    public bool HasValidVless => !string.IsNullOrWhiteSpace(VlessUri) &&
+        VlessUri.TrimStart().StartsWith("vless://", StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
-    public bool HasHttp => HttpPort is > 0 and <= 65535;
+    public string PrimaryProtocolLabel
+    {
+        get
+        {
+            if (VlessUri.Contains("security=reality", StringComparison.OrdinalIgnoreCase))
+                return "VLESS · Reality";
+            if (VlessUri.Contains("security=tls", StringComparison.OrdinalIgnoreCase))
+                return "VLESS · TLS";
+            return "VLESS";
+        }
+    }
 
     [JsonIgnore]
-    public string PrimaryProtocolLabel => HasSocks5 && HasHttp
-        ? "SOCKS5 + HTTP"
-        : HasSocks5 ? "SOCKS5" : "HTTP";
-
-    [JsonIgnore]
-    public string EndpointSummary => HasSocks5
-        ? $"{Host}:{Socks5Port}" + (HasHttp ? $" (HTTP :{HttpPort})" : string.Empty)
-        : $"{Host}:{HttpPort}";
+    public string EndpointSummary => $"{Host}:{Port}";
 }
 
 public sealed class ProxyCatalog
 {
     [JsonPropertyName("version")]
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
 
     [JsonPropertyName("servers")]
     public List<ProxyServerEntry> Servers { get; set; } = new();
@@ -210,6 +221,9 @@ public sealed class DeepCheckResult
     [JsonPropertyName("totalChecks")]
     public int TotalChecks { get; set; }
 
+    [JsonPropertyName("averageLatencyMs")]
+    public int AverageLatencyMs { get; set; }
+
     [JsonPropertyName("checkedAtUtc")]
     public DateTimeOffset CheckedAtUtc { get; set; }
 
@@ -228,15 +242,18 @@ public sealed class AppSettings
 {
     public ConnectionMode Mode { get; set; } = ConnectionMode.Dpi;
     public string SelectedStrategyId { get; set; } = "profile-01";
-    public string? SelectedServerId { get; set; }
+    public string? SelectedServerId { get; set; } = "auto";
     public bool GameFilterEnabled { get; set; }
     public IpSetMode IpSetMode { get; set; } = IpSetMode.Loaded;
     public bool ProxyAllBrowserTraffic { get; set; }
     public bool StartMinimizedToTray { get; set; }
     public bool ShowTrafficAnalytics { get; set; }
     public bool EnableDiagnosticsLog { get; set; }
+    public bool PerformanceModeEnabled { get; set; }
+    public bool SortStrategiesByBest { get; set; }
     public bool WasBypassActiveBeforeShutdown { get; set; }
     public ThemePreference Theme { get; set; } = ThemePreference.System;
+    public ThemePalette Palette { get; set; } = ThemePalette.System;
     public DateTimeOffset? LastListsSyncUtc { get; set; }
     public int CachedDomainCount { get; set; }
     public int CachedIpCount { get; set; }

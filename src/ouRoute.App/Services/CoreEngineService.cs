@@ -59,7 +59,8 @@ public sealed class CoreEngineService : IDisposable
         DpiStrategy strategy,
         AppSettings settings,
         string? extraExcludeHost = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool lightPerfFilter = false)
     {
         Stop();
         KillOrphanCoreProcesses();
@@ -69,10 +70,11 @@ public sealed class CoreEngineService : IDisposable
         if (!File.Exists(coreExe))
             throw new FileNotFoundException($"Не найден модуль ядра: {coreExe}");
 
-        var runtimeLists = PrepareRuntimeLists(settings, extraExcludeHost);
-        string args = BuildArguments(strategy.ArgumentsTemplate, runtimeLists, settings.GameFilterEnabled);
+        bool effectiveGameFilter = !lightPerfFilter && settings.GameFilterEnabled;
+        var runtimeLists = PrepareRuntimeLists(settings, extraExcludeHost, lightPerfFilter);
+        string args = BuildArguments(strategy.ArgumentsTemplate, runtimeLists, effectiveGameFilter, lightPerfFilter);
 
-        _logger.Info($"Запуск ouCore.exe ({strategy.Name})...");
+        _logger.Info($"Запуск ouCore.exe ({strategy.Name}{(lightPerfFilter ? " · лёгкий фильтр" : "")})...");
 
         var psi = new ProcessStartInfo
         {
@@ -230,7 +232,7 @@ public sealed class CoreEngineService : IDisposable
 
     public static void KillOrphanCoreProcesses()
     {
-        foreach (string procName in new[] { "ouCore" })
+        foreach (string procName in new[] { "ouCore", "ouTunnel" })
         {
             try
             {
@@ -277,7 +279,7 @@ public sealed class CoreEngineService : IDisposable
         string IpSetExclude,
         string IpSetExcludeUser);
 
-    private RuntimeListPaths PrepareRuntimeLists(AppSettings settings, string? extraExcludeHost)
+    private RuntimeListPaths PrepareRuntimeLists(AppSettings settings, string? extraExcludeHost, bool lightPerfFilter = false)
     {
         AppPaths.EnsureDataDirectories();
         string dir = AppPaths.RuntimeListsDir;
@@ -294,7 +296,11 @@ public sealed class CoreEngineService : IDisposable
 
         var ipsetExclude = ParseListLines(SettingsStore.ReadCachedOrFallbackText(AppPaths.CachedIpSetExcludePath, "ipset-exclude.txt"));
 
-        List<string> ipsetLines = settings.IpSetMode switch
+        var effectiveIpSetMode = lightPerfFilter && settings.IpSetMode == IpSetMode.Any
+            ? IpSetMode.Loaded
+            : settings.IpSetMode;
+
+        List<string> ipsetLines = effectiveIpSetMode switch
         {
             IpSetMode.Any => [],
             IpSetMode.None => ["203.0.113.113/32"],
@@ -335,7 +341,8 @@ public sealed class CoreEngineService : IDisposable
     private static string BuildArguments(
         string template,
         RuntimeListPaths lists,
-        bool gameFilterEnabled)
+        bool gameFilterEnabled,
+        bool lightPerfFilter = false)
     {
         // Relative to WorkingDirectory = coreDir, avoiding any non-ASCII user folder paths for Cygwin/Lua
         const string luaDir = @"lua\";
@@ -363,6 +370,12 @@ public sealed class CoreEngineService : IDisposable
             .Replace("{IPSET}", lists.IpSet)
             .Replace("{IPSET_EXCLUDE}", lists.IpSetExclude)
             .Replace("{IPSET_EXCLUDE_USER}", lists.IpSetExcludeUser);
+
+        if (lightPerfFilter)
+        {
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"--wf-tcp-out=\S+", "--wf-tcp-out=80,443");
+            result = System.Text.RegularExpressions.Regex.Replace(result, @"--wf-udp-out=\S+", "--wf-udp-out=443");
+        }
 
         return result;
     }

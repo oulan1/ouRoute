@@ -340,12 +340,16 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="StrategiesHeaderLabel" Text="Профиль обхода" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                    <Button x:Name="QuickDeepCheckBtn" Grid.Column="1" Style="{StaticResource MdIconButton}" ToolTip="Глубокая проверка профилей" Click="RunDeepCheckButton_Click" Margin="0,0,4,0">
+                                    <Button x:Name="SortStrategiesBtn" Grid.Column="1" Style="{StaticResource MdIconButton}" ToolTip="Сортировка: по умолчанию" Click="SortStrategiesButton_Click" Margin="0,0,2,0">
+                                        <Path x:Name="SortStrategiesIcon" Data="M4,6 H16 M6,10 H14 M8,14 H12" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"/>
+                                    </Button>
+                                    <Button x:Name="QuickDeepCheckBtn" Grid.Column="2" Style="{StaticResource MdIconButton}" ToolTip="Глубокая проверка профилей" Click="RunDeepCheckButton_Click" Margin="0,0,4,0">
                                         <Path Data="M10,2 A8,8 0 1,0 18,10 M10,6 V10 L13,12 M15,3 L17,5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20"/>
                                     </Button>
-                                    <Button x:Name="AutoSelectBtn" Grid.Column="2" Style="{StaticResource MdTonalButton}" Content="Автоподбор" Padding="10,4" MinHeight="28" FontSize="11" Click="AutoSelectButton_Click"/>
+                                    <Button x:Name="AutoSelectBtn" Grid.Column="3" Style="{StaticResource MdTonalButton}" Content="Автоподбор" Padding="10,4" MinHeight="28" FontSize="11" Click="AutoSelectButton_Click"/>
                                 </Grid>
 
                                 <ListBox x:Name="StrategiesListBox" Grid.Row="1"
@@ -508,8 +512,8 @@
                                     </StackPanel>
                                     <Button x:Name="DeepCheckActionBtn" Grid.Column="1" Style="{StaticResource MdTonalButton}" Content="Запустить" Padding="12,6" MinHeight="32" FontSize="12" Click="RunDeepCheckButton_Click"/>
                                 </Grid>
-                                <ProgressBar x:Name="DeepCheckProgressBar" Height="4" Margin="0,10,0,0" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed"
-                                             Foreground="{DynamicResource MdPrimaryBrush}" Background="{DynamicResource MdSurfaceHighBrush}" BorderThickness="0"/>
+                                <ProgressBar x:Name="DeepCheckProgressBar" Style="{StaticResource MdWavyProgressBar}" Height="10" Margin="0,10,0,0" Minimum="0" Maximum="100" Value="0" Visibility="Collapsed"
+                                             Foreground="{DynamicResource MdPrimaryBrush}" Background="{DynamicResource MdSurfaceHighBrush}"/>
                             </StackPanel>
                         </Border>
 
@@ -590,6 +594,18 @@
                                     <CheckBox x:Name="ShowTrafficSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
 
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Режим производительности" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Отключает аналитику, облегчает фильтр и переносит обход в консоль без GUI" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="PerformanceModeSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="PerformanceModeSwitch_Click"/>
+                                </Grid>
+
                                 <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -603,7 +619,7 @@
                                 </Grid>
 
                                 <StackPanel>
-                                    <TextBlock Text="Тема оформления" FontSize="13" FontWeight="Medium" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Тема и палитра Material You" FontSize="13" FontWeight="Medium" Margin="0,0,0,6"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -614,6 +630,14 @@
                                         <Button x:Name="ThemeDarkBtn" Grid.Column="1" Content="Тёмная" Tag="Dark" Click="ThemeModeButton_Click" Height="30" FontSize="11" Margin="3,0"/>
                                         <Button x:Name="ThemeLightBtn" Grid.Column="2" Content="Светлая" Tag="Light" Click="ThemeModeButton_Click" Height="30" FontSize="11" Margin="3,0,0,0"/>
                                     </Grid>
+                                    <UniformGrid Columns="6" Margin="0,10,0,0">
+                                        <Button x:Name="PaletteSystemBtn" Style="{StaticResource MdSwatchButton}" Tag="System" ToolTip="Системный акцент" Click="PaletteSwatch_Click"/>
+                                        <Button x:Name="PaletteLavenderBtn" Style="{StaticResource MdSwatchButton}" Tag="Lavender" ToolTip="Лаванда" Click="PaletteSwatch_Click"/>
+                                        <Button x:Name="PaletteSageBtn" Style="{StaticResource MdSwatchButton}" Tag="Sage" ToolTip="Шалфей" Click="PaletteSwatch_Click"/>
+                                        <Button x:Name="PaletteOceanBtn" Style="{StaticResource MdSwatchButton}" Tag="Ocean" ToolTip="Океан" Click="PaletteSwatch_Click"/>
+                                        <Button x:Name="PaletteTerracottaBtn" Style="{StaticResource MdSwatchButton}" Tag="Terracotta" ToolTip="Терракота" Click="PaletteSwatch_Click"/>
+                                        <Button x:Name="PaletteMonochromeBtn" Style="{StaticResource MdSwatchButton}" Tag="Monochrome" ToolTip="Монохром" Click="PaletteSwatch_Click"/>
+                                    </UniformGrid>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -730,7 +754,7 @@
                         </Border>
 
                         <!-- Collapsible Diagnostics / Log (hidden by default unless EnableDiagnosticsLog is enabled) -->
-                        <Border x:Name="DiagnosticsCard" Style="{StaticResource MdCard}" Visibility="Collapsed">
+                        <Border x:Name="DiagnosticsCard" Style="{StaticResource MdCard}" Margin="0,0,0,10" Visibility="Collapsed">
                             <Expander x:Name="DiagnosticsExpander" IsExpanded="False" Foreground="{DynamicResource MdOnSurfaceBrush}">
                                 <Expander.Header>
                                     <TextBlock Text="Диагностика / Лог" FontSize="13" FontWeight="SemiBold"/>
@@ -738,9 +762,32 @@
                                 <StackPanel Margin="0,10,0,0">
                                     <TextBox x:Name="DiagnosticsLogBox" Style="{StaticResource MdTextBox}" Height="150" IsReadOnly="True"
                                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Cascadia Mono, Consolas" FontSize="11"/>
-                                    <Button Style="{StaticResource MdTonalButton}" Content="Скопировать лог" Margin="0,8,0,0" Click="CopyLogButton_Click"/>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Скопировать лог" Margin="0,0,4,0" Click="CopyLogButton_Click"/>
+                                        <Button x:Name="ResetNetworkBtn" Grid.Column="1" Style="{StaticResource MdOutlinedButton}" Content="Сброс сети" Margin="4,0,0,0" Click="ResetNetworkButton_Click"/>
+                                    </Grid>
+                                    <TextBlock x:Name="ResetNetworkStatusText" Text="" FontSize="11.5" Foreground="{DynamicResource MdPrimaryBrush}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                                 </StackPanel>
                             </Expander>
+                        </Border>
+
+                        <!-- Uninstall Card -->
+                        <Border Style="{StaticResource MdCard}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Удаление программы" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Остановит службы и удалит ouRoute с ПК" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Style="{StaticResource MdOutlinedButton}" Content="Удалить ouRoute" Foreground="{DynamicResource MdErrorBrush}" BorderBrush="{DynamicResource MdErrorBrush}" Click="UninstallAppButton_Click"/>
+                            </Grid>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -813,7 +860,7 @@
                             <Path Data="M5,5 L15,15 M15,5 L5,15" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="20" Height="20"/>
                         </Button>
                     </Grid>
-                    <TextBlock Text="Ключ формата OUR1-... привязан к вашему RID и не требует интернета." FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <TextBlock Text="Ключ формата OUR1-... привязан к вашему RID. Срочные ключи проверяют дату по сети." FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                     <TextBox x:Name="ActivateKeyTextBox" Style="{StaticResource MdTextBox}" Height="76" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="11.5"/>
                     <TextBlock x:Name="ActivateKeyErrorText" Text="" FontSize="11.5" Foreground="{DynamicResource MdErrorBrush}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
                     <Grid Margin="0,12,0,0">
@@ -822,7 +869,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Вставить" Click="PasteKeyButton_Click" Margin="0,0,8,0"/>
-                        <Button Grid.Column="1" Style="{StaticResource MdFilledButton}" Content="Активировать" Click="SubmitActivateKey_Click"/>
+                        <Button x:Name="SubmitActivateKeyBtn" Grid.Column="1" Style="{StaticResource MdFilledButton}" Content="Активировать" Click="SubmitActivateKey_Click"/>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -841,6 +888,25 @@
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Отмена" Click="CancelExitButton_Click" Margin="0,0,6,0"/>
                         <Button Grid.Column="1" Style="{StaticResource MdFilledButton}" Content="Закрыть" Click="ConfirmExitButton_Click" Margin="6,0,0,0"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 5. In-App Uninstall Modal -->
+        <Grid x:Name="UninstallConfirmOverlay" Grid.RowSpan="2" Background="#99000000" Visibility="Collapsed">
+            <Border Style="{StaticResource MdCard}" MaxWidth="380" VerticalAlignment="Center" Margin="20" Background="{DynamicResource MdSurfaceSolidBrush}" CornerRadius="20" Padding="20">
+                <StackPanel>
+                    <TextBlock Text="Удалить ouRoute?" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock Text="Будут остановлены ядро и туннель, удалена задача автозапуска и ярлыки программы." FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                    <CheckBox x:Name="UninstallWipeAllCheckBox" Content="Удалить абсолютно всё (подписка, настройки и списки — при переустановке потребуется новый ключ)" Foreground="{DynamicResource MdOnSurfaceBrush}" FontSize="12" Margin="0,0,0,16" Style="{StaticResource MdCheckBox}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Отмена" Click="CloseModals_Click" Margin="0,0,6,0"/>
+                        <Button x:Name="ConfirmUninstallBtn" Grid.Column="1" Style="{StaticResource MdFilledButton}" Background="{DynamicResource MdErrorBrush}" Content="Удалить" Click="ConfirmUninstallButton_Click" Margin="6,0,0,0"/>
                     </Grid>
                 </StackPanel>
             </Border>

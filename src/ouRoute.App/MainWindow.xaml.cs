@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Text;
 using System.Windows;
@@ -10,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using ouRoute.App.Services;
 using ouRoute.Shared.Crypto;
 using ouRoute.Shared.Models;
@@ -28,7 +30,7 @@ public partial class MainWindow : Window
     private readonly AppLogger _logger;
     private readonly SettingsStore _store;
     private readonly CoreEngineService _engine;
-    private readonly LocalProxyServer _proxyServer;
+    private readonly VlessTunnelService _tunnelService;
     private readonly PacServerService _pacServer;
     private readonly SubscriptionService _subscription;
     private readonly GitHubSyncService _syncService;
@@ -36,10 +38,12 @@ public partial class MainWindow : Window
     private readonly AnalyticsService _analytics;
     private readonly DispatcherTimer _tickTimer;
     private readonly bool _startedFromAutostart;
+    private readonly HashSet<string> _failedProxyIds = new(StringComparer.OrdinalIgnoreCase);
 
     private Forms.NotifyIcon? _trayIcon;
     private List<DpiStrategy> _freeStrategies = [];
     private List<ProxyServerEntry> _proxies = [];
+    private ProxyServerEntry? _activeProxy;
     private readonly Dictionary<string, int?> _proxyLatencies = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _expandedStrategyIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _expandedServiceIds = new(StringComparer.OrdinalIgnoreCase);
@@ -52,6 +56,7 @@ public partial class MainWindow : Window
     private int _buySelectedDays = 30;
     private bool _suppressSelectionEvents;
     private CancellationTokenSource? _deepCheckCts;
+    private CancellationTokenSource? _recoveryDebounceCts;
     private ReleaseUpdateInfo? _pendingUpdate;
     private string? _checkingStrategyId;
 
@@ -62,21 +67,21 @@ public partial class MainWindow : Window
         AppLogger logger,
         SettingsStore store,
         CoreEngineService engine,
-        LocalProxyServer proxyServer,
+        VlessTunnelService tunnelService,
         PacServerService pacServer,
         bool startedFromAutostart)
     {
         _logger = logger;
         _store = store;
         _engine = engine;
-        _proxyServer = proxyServer;
+        _tunnelService = tunnelService;
         _pacServer = pacServer;
         _startedFromAutostart = startedFromAutostart;
 
         _subscription = new SubscriptionService(_logger, _store);
         _syncService = new GitHubSyncService(_logger, _store);
         _deepCheckService = new DeepCheckService(_logger, _engine, _store);
-        _analytics = new AnalyticsService(_store, _proxyServer);
+        _analytics = new AnalyticsService(_store);
 
         InitializeComponent();
 
@@ -88,12 +93,23 @@ public partial class MainWindow : Window
             if (_isConnected)
                 _ = DisconnectAsync(unexpected: true);
         });
+        _tunnelService.UnexpectedExit += msg => Dispatcher.BeginInvoke(() =>
+        {
+            _logger.Warn(msg);
+            if (_isConnected)
+                _ = HandleTunnelFailoverAsync();
+        });
+
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
 
         _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _tickTimer.Tick += (_, _) => OnAnalyticsTick();
-        _tickTimer.Start();
+        if (!_store.Settings.PerformanceModeEnabled)
+            _tickTimer.Start();
 
-        SourceInitialized += (_, _) => ThemeService.ApplyTheme(_store.Settings.Theme, this);
+        SourceInitialized += (_, _) => ThemeService.ApplyTheme(_store.Settings.Theme, this, _store.Settings.Palette);
         Loaded += MainWindow_Loaded;
 
         InitializeTrayIcon();
@@ -161,6 +177,7 @@ public partial class MainWindow : Window
         ProxyAllSwitch.IsChecked = _store.Settings.ProxyAllBrowserTraffic;
         StartMinimizedSwitch.IsChecked = _store.Settings.StartMinimizedToTray;
         ShowTrafficSwitch.IsChecked = _store.Settings.ShowTrafficAnalytics;
+        PerformanceModeSwitch.IsChecked = _store.Settings.PerformanceModeEnabled;
         EnableLogSwitch.IsChecked = _store.Settings.EnableDiagnosticsLog;
         AutostartSwitch.IsChecked = TaskSchedulerService.IsAutostartEnabled();
 
@@ -168,6 +185,8 @@ public partial class MainWindow : Window
         UpdateModeButtons();
         UpdateIpSetButtons();
         UpdateThemeButtons();
+        UpdatePaletteSwatches();
+        UpdateSortStrategiesButton();
         UpdateSubscriptionUi();
         LoadCustomListTab(0);
         RebuildStrategiesList();
@@ -229,13 +248,25 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_store.Settings.PerformanceModeEnabled)
+        {
+            _store.SaveSettings();
+            _tickTimer.Stop();
+            _trayIcon?.Dispose();
+            ((App)System.Windows.Application.Current).HandoverToPerfHost();
+            return;
+        }
+
         ProxyServerEntry? selectedProxy = null;
         if (mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
-            selectedProxy = GetOrFallbackProxyServer();
+            _failedProxyIds.Clear();
+            UpdateHeroVisualState("Подключение...", "Подбор VLESS-сервера", active: false, busy: true);
+            selectedProxy = await ResolveProxyForConnectAsync();
             if (selectedProxy is null)
             {
-                System.Windows.MessageBox.Show("Список прокси-серверов пуст. Нажмите «Обновить» на главной.", "ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
+                UpdateHeroVisualState("Отключено", "Готов к запуску обхода", active: false, busy: false);
+                System.Windows.MessageBox.Show("Список VLESS-серверов пуст. Нажмите «Обновить» на главной.", "ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
         }
@@ -245,10 +276,11 @@ public partial class MainWindow : Window
 
         try
         {
+            _activeProxy = selectedProxy;
             if (mode is ConnectionMode.Proxy or ConnectionMode.Smart)
             {
-                _proxyServer.Start(selectedProxy!);
-                _pacServer.StartAndApplyPac(_proxyServer.ListenPort, selectedProxy!.Host);
+                await _tunnelService.StartAsync(selectedProxy!);
+                _pacServer.StartAndApplyPac(_tunnelService.ListenPort, selectedProxy!.Host);
             }
 
             if (mode is ConnectionMode.Dpi or ConnectionMode.Smart)
@@ -278,14 +310,14 @@ public partial class MainWindow : Window
             {
                 _ = Task.Run(async () =>
                 {
-                    int? proxyPort = needsProxyProbe ? _proxyServer.ListenPort : null;
+                    int? proxyPort = needsProxyProbe ? _tunnelService.ListenPort : null;
                     bool confirmed = await _deepCheckService.ConfirmLiveHttpTrafficAsync(proxyPort, CancellationToken.None);
                     if (needsProxyProbe)
                     {
                         if (confirmed)
-                            _logger.Info("Проверка прокси-канала: внешний трафик проходит успешно.");
+                            _logger.Info("Проверка VLESS-туннеля: внешний трафик проходит успешно.");
                         else
-                            _logger.Warn("Проверка прокси-канала: не получен ответ от тестовых сайтов через прокси.");
+                            _logger.Warn("Проверка VLESS-туннеля: нет ответа от тестового сайта через туннель.");
                     }
                     if (confirmed && needsDeferredStart && _subscription.TryStartDeferredCountdown())
                         Dispatcher.Invoke(UpdateSubscriptionUi);
@@ -297,7 +329,8 @@ public partial class MainWindow : Window
             _logger.Error($"Ошибка запуска: {ex.Message}");
             _engine.Stop();
             _pacServer.StopAndRestorePac();
-            _proxyServer.Stop();
+            _tunnelService.Stop();
+            _activeProxy = null;
             _isConnected = false;
             UpdateHeroVisualState("Ошибка", ex.Message, active: false, busy: false);
         }
@@ -311,7 +344,8 @@ public partial class MainWindow : Window
     {
         _engine.Stop();
         _pacServer.StopAndRestorePac();
-        _proxyServer.Stop();
+        _tunnelService.Stop();
+        _activeProxy = null;
         _analytics.EndSession();
 
         _isConnected = false;
@@ -427,76 +461,108 @@ public partial class MainWindow : Window
         StrategiesHeaderLabel.Text = mode == ConnectionMode.Smart ? "Профиль обхода (Smart)" : "Профиль обхода";
     }
 
+    private void SortStrategiesButton_Click(object sender, RoutedEventArgs e)
+    {
+        _store.Settings.SortStrategiesByBest = !_store.Settings.SortStrategiesByBest;
+        _store.SaveSettings();
+        UpdateSortStrategiesButton();
+        RebuildStrategiesList();
+    }
+
+    private void UpdateSortStrategiesButton()
+    {
+        bool sorted = _store.Settings.SortStrategiesByBest;
+        SortStrategiesBtn.ToolTip = sorted ? "Сортировка: от лучших к худшим" : "Сортировка: по умолчанию";
+        SortStrategiesIcon.Data = Geometry.Parse(sorted
+            ? "M4,14 H10 M4,10 H13 M4,6 H16 M15,8 L15,15 M13,13 L15,15 L17,13"
+            : "M4,6 H16 M6,10 H14 M8,14 H12");
+        SortStrategiesBtn.Background = sorted
+            ? (Brush)FindResource("MdPrimaryContainerBrush")
+            : Brushes.Transparent;
+        SortStrategiesBtn.Foreground = sorted
+            ? (Brush)FindResource("MdOnPrimaryContainerBrush")
+            : (Brush)FindResource("MdOnSurfaceVariantBrush");
+    }
+
     private void RebuildStrategiesList()
     {
+        string prevSelectedId = _store.Settings.SelectedStrategyId;
         _suppressSelectionEvents = true;
         StrategiesListBox.Items.Clear();
 
-        if (_store.Settings.Mode == ConnectionMode.Smart && _subscription.State.HasProAccess)
+        var orderedFree = StrategySorter.Sort(_freeStrategies, _store.Settings.DeepCheckResults, _store.Settings.SortStrategiesByBest);
+        var orderedPro = _subscription.State.HasProAccess
+            ? StrategySorter.Sort(_subscription.DecryptedProStrategies.ToList(), _store.Settings.DeepCheckResults, _store.Settings.SortStrategiesByBest)
+            : [];
+
+        if (_store.Settings.SortStrategiesByBest)
         {
-            foreach (var p in _subscription.DecryptedProStrategies)
+            var combined = orderedFree.Concat(orderedPro).ToList();
+            foreach (var strat in StrategySorter.Sort(combined, _store.Settings.DeepCheckResults, true))
+                StrategiesListBox.Items.Add(CreateStrategyItem(strat));
+        }
+        else if (_store.Settings.Mode == ConnectionMode.Smart && _subscription.State.HasProAccess)
+        {
+            foreach (var p in orderedPro)
                 StrategiesListBox.Items.Add(CreateStrategyItem(p));
-            foreach (var s in _freeStrategies)
+            foreach (var s in orderedFree)
                 StrategiesListBox.Items.Add(CreateStrategyItem(s));
         }
         else
         {
-            foreach (var s in _freeStrategies)
+            foreach (var s in orderedFree)
                 StrategiesListBox.Items.Add(CreateStrategyItem(s));
+            foreach (var p in orderedPro)
+                StrategiesListBox.Items.Add(CreateStrategyItem(p));
+        }
 
-            if (_subscription.State.HasProAccess)
+        if (!_subscription.State.HasProAccess)
+        {
+            var lockedItem = new ListBoxItem { Tag = "LOCKED_PRO", Cursor = System.Windows.Input.Cursors.Hand };
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
             {
-                foreach (var p in _subscription.DecryptedProStrategies)
-                    StrategiesListBox.Items.Add(CreateStrategyItem(p));
-            }
-            else
+                Text = "Эксклюзивные Pro-стратегии",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
+            });
+            stack.Children.Add(new TextBlock
             {
-                var lockedItem = new ListBoxItem { Tag = "LOCKED_PRO", Cursor = System.Windows.Input.Cursors.Hand };
-                var grid = new Grid();
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Text = "Нажмите, чтобы открыть доступ к Pro",
+                FontSize = 11,
+                Foreground = (Brush)FindResource("MdMutedBrush")
+            });
+            grid.Children.Add(stack);
 
-                var stack = new StackPanel();
-                stack.Children.Add(new TextBlock
-                {
-                    Text = "Эксклюзивные Pro-стратегии",
-                    FontSize = 13,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush")
-                });
-                stack.Children.Add(new TextBlock
-                {
-                    Text = "Нажмите, чтобы открыть доступ к Pro",
-                    FontSize = 11,
-                    Foreground = (Brush)FindResource("MdMutedBrush")
-                });
-                grid.Children.Add(stack);
+            var badge = new Border
+            {
+                Background = (Brush)FindResource("MdPrimaryContainerBrush"),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(7, 2, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.Child = new TextBlock
+            {
+                Text = "PRO",
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
+            };
+            Grid.SetColumn(badge, 1);
+            grid.Children.Add(badge);
 
-                var badge = new Border
-                {
-                    Background = (Brush)FindResource("MdPrimaryContainerBrush"),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(7, 2, 7, 2),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                badge.Child = new TextBlock
-                {
-                    Text = "PRO",
-                    FontSize = 10,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
-                };
-                Grid.SetColumn(badge, 1);
-                grid.Children.Add(badge);
-
-                lockedItem.Content = grid;
-                StrategiesListBox.Items.Add(lockedItem);
-            }
+            lockedItem.Content = grid;
+            StrategiesListBox.Items.Add(lockedItem);
         }
 
         foreach (ListBoxItem item in StrategiesListBox.Items)
         {
-            if (item.Tag is DpiStrategy strat && string.Equals(strat.Id, _store.Settings.SelectedStrategyId, StringComparison.OrdinalIgnoreCase))
+            if (item.Tag is DpiStrategy strat && string.Equals(strat.Id, prevSelectedId, StringComparison.OrdinalIgnoreCase))
             {
                 StrategiesListBox.SelectedItem = item;
                 break;
@@ -695,13 +761,14 @@ public partial class MainWindow : Window
         if (res is null)
             return ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "ещё не запускалась");
 
+        string msSuffix = res.AverageLatencyMs > 0 ? $" · {res.AverageLatencyMs} мс" : string.Empty;
         return res.Severity switch
         {
-            DeepCheckSeverity.Green => (new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)), Brushes.Transparent, $"0 ошибок из {res.TotalChecks}"),
-            DeepCheckSeverity.Yellow => (new SolidColorBrush(Color.FromRgb(0xEA, 0xB3, 0x08)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}"),
-            DeepCheckSeverity.Orange => (new SolidColorBrush(Color.FromRgb(0xF9, 0x73, 0x16)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}"),
-            DeepCheckSeverity.Red => (new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}"),
-            DeepCheckSeverity.Black => (new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)), (Brush)FindResource("MdBlackDotStrokeBrush"), $"{res.Errors} ош. из {res.TotalChecks}"),
+            DeepCheckSeverity.Green => (new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)), Brushes.Transparent, $"0 ошибок из {res.TotalChecks}{msSuffix}"),
+            DeepCheckSeverity.Yellow => (new SolidColorBrush(Color.FromRgb(0xEA, 0xB3, 0x08)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}{msSuffix}"),
+            DeepCheckSeverity.Orange => (new SolidColorBrush(Color.FromRgb(0xF9, 0x73, 0x16)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}{msSuffix}"),
+            DeepCheckSeverity.Red => (new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44)), Brushes.Transparent, $"{res.Errors} ош. из {res.TotalChecks}{msSuffix}"),
+            DeepCheckSeverity.Black => (new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)), (Brush)FindResource("MdBlackDotStrokeBrush"), $"{res.Errors} ош. из {res.TotalChecks}{msSuffix}"),
             _ => ((Brush)FindResource("MdMutedBrush"), Brushes.Transparent, "не проверено")
         };
     }
@@ -771,16 +838,83 @@ public partial class MainWindow : Window
     {
         if (_proxies.Count == 0) return null;
 
+        if (string.IsNullOrWhiteSpace(_store.Settings.SelectedServerId) ||
+            string.Equals(_store.Settings.SelectedServerId, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return _activeProxy ?? _proxies[0];
+        }
+
         var selected = _proxies.FirstOrDefault(p => string.Equals(p.Id, _store.Settings.SelectedServerId, StringComparison.OrdinalIgnoreCase));
         if (selected is not null) return selected;
 
         var fallback = _proxies[0];
-        if (!string.IsNullOrWhiteSpace(_store.Settings.SelectedServerId))
-            _logger.Warn($"Прежний сервер удалён; выполнено автопереключение на {fallback.Name}.");
+        _logger.Warn($"Прежний сервер удалён; выполнено автопереключение на {fallback.Name}.");
 
         _store.Settings.SelectedServerId = fallback.Id;
         _store.SaveSettings();
         return fallback;
+    }
+
+    private async Task<ProxyServerEntry?> ResolveProxyForConnectAsync()
+    {
+        if (_proxies.Count == 0) return null;
+
+        if (string.IsNullOrWhiteSpace(_store.Settings.SelectedServerId) ||
+            string.Equals(_store.Settings.SelectedServerId, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            var (best, latency) = await VlessTunnelService.SelectBestServerAsync(_proxies, _failedProxyIds);
+            if (best is not null && latency.HasValue)
+            {
+                _proxyLatencies[best.Id] = latency.Value;
+                _logger.Info($"Автовыбор VLESS: {best.Name} ({latency.Value} мс).");
+                RebuildHomeProxiesList();
+            }
+            return best;
+        }
+
+        return GetOrFallbackProxyServer();
+    }
+
+    private async Task HandleTunnelFailoverAsync()
+    {
+        if (!_isConnected || _isBusyConnecting || _store.Settings.Mode == ConnectionMode.Dpi)
+            return;
+
+        if (_activeProxy is not null)
+            _failedProxyIds.Add(_activeProxy.Id);
+
+        var (next, latency) = await VlessTunnelService.SelectBestServerAsync(_proxies, _failedProxyIds);
+        if (next is null)
+        {
+            _failedProxyIds.Clear();
+            (next, latency) = await VlessTunnelService.SelectBestServerAsync(_proxies);
+        }
+
+        if (next is null)
+        {
+            await DisconnectAsync(unexpected: true);
+            return;
+        }
+
+        try
+        {
+            _activeProxy = next;
+            if (latency.HasValue) _proxyLatencies[next.Id] = latency.Value;
+            await _tunnelService.StartAsync(next);
+            _pacServer.StartAndApplyPac(_tunnelService.ListenPort, next.Host);
+
+            var strategy = GetSelectedStrategy();
+            string subLabel = _store.Settings.Mode == ConnectionMode.Smart && strategy is not null
+                ? $"{strategy.Name} + {next.Name}"
+                : $"{next.Name} ({next.PrimaryProtocolLabel})";
+            UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
+            _logger.Info($"Failover: автопереключение VLESS на {next.Name}{(latency.HasValue ? $" ({latency} мс)" : "")}.");
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Failover VLESS не удался: {ex.Message}");
+            await DisconnectAsync(unexpected: true);
+        }
     }
 
     private void RebuildHomeProxiesList()
@@ -789,9 +923,61 @@ public partial class MainWindow : Window
         RefreshPingBtn.IsEnabled = hasPro;
         if (!hasPro) return;
 
-        var activeProxy = GetOrFallbackProxyServer();
+        bool isAutoSelected = string.IsNullOrWhiteSpace(_store.Settings.SelectedServerId) ||
+            string.Equals(_store.Settings.SelectedServerId, "auto", StringComparison.OrdinalIgnoreCase);
+
+        if (!isAutoSelected && !_proxies.Any(p => string.Equals(p.Id, _store.Settings.SelectedServerId, StringComparison.OrdinalIgnoreCase)) && _proxies.Count > 0)
+        {
+            _logger.Warn("Прежний сервер удалён; выполнено переключение на Авто (лучший пинг).");
+            _store.Settings.SelectedServerId = "auto";
+            _store.SaveSettings();
+            isAutoSelected = true;
+        }
+
         _suppressSelectionEvents = true;
         HomeProxiesListBox.Items.Clear();
+
+        // Always prepend "⚡ Авто (лучший пинг)"
+        var autoItem = new ListBoxItem { Tag = "auto", Cursor = System.Windows.Input.Cursors.Hand };
+        var autoGrid = new Grid();
+        autoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        autoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var autoLeft = new StackPanel();
+        autoLeft.Children.Add(new TextBlock
+        {
+            Text = "⚡ Авто (лучший пинг)",
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("MdOnSurfaceBrush")
+        });
+        autoLeft.Children.Add(new TextBlock
+        {
+            Text = "Выбор самого быстрого сервера и failover при сбое",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("MdOnSurfaceVariantBrush"),
+            Margin = new Thickness(0, 1, 0, 0)
+        });
+        autoGrid.Children.Add(autoLeft);
+        var autoBadge = new Border
+        {
+            Background = (Brush)FindResource("MdPrimaryContainerBrush"),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(7, 2, 7, 2),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        autoBadge.Child = new TextBlock
+        {
+            Text = "AUTO",
+            FontSize = 10,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("MdOnPrimaryContainerBrush")
+        };
+        Grid.SetColumn(autoBadge, 1);
+        autoGrid.Children.Add(autoBadge);
+        autoItem.Content = autoGrid;
+        HomeProxiesListBox.Items.Add(autoItem);
+        if (isAutoSelected)
+            HomeProxiesListBox.SelectedItem = autoItem;
 
         foreach (var srv in _proxies)
         {
@@ -833,7 +1019,7 @@ public partial class MainWindow : Window
             item.Content = grid;
             HomeProxiesListBox.Items.Add(item);
 
-            if (activeProxy is not null && string.Equals(activeProxy.Id, srv.Id, StringComparison.OrdinalIgnoreCase))
+            if (!isAutoSelected && string.Equals(_store.Settings.SelectedServerId, srv.Id, StringComparison.OrdinalIgnoreCase))
                 HomeProxiesListBox.SelectedItem = item;
         }
 
@@ -843,9 +1029,21 @@ public partial class MainWindow : Window
     private async void HomeProxiesListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionEvents) return;
-        if (HomeProxiesListBox.SelectedItem is not ListBoxItem item || item.Tag is not ProxyServerEntry srv) return;
+        if (HomeProxiesListBox.SelectedItem is not ListBoxItem item) return;
 
-        _store.Settings.SelectedServerId = srv.Id;
+        if (item.Tag is string sTag && sTag == "auto")
+        {
+            _store.Settings.SelectedServerId = "auto";
+        }
+        else if (item.Tag is ProxyServerEntry srv)
+        {
+            _store.Settings.SelectedServerId = srv.Id;
+        }
+        else
+        {
+            return;
+        }
+
         _store.SaveSettings();
 
         if (_isConnected && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
@@ -863,7 +1061,7 @@ public partial class MainWindow : Window
         {
             var tasks = _proxies.Select(async s =>
             {
-                int? ms = await LocalProxyServer.MeasureLatencyMsAsync(s);
+                int? ms = await VlessTunnelService.MeasureLatencyMsAsync(s);
                 _proxyLatencies[s.Id] = ms;
             });
             await Task.WhenAll(tasks);
@@ -1205,7 +1403,7 @@ public partial class MainWindow : Window
         if (_isConnected && toProxy && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
             var srv = GetOrFallbackProxyServer();
-            _pacServer.UpdatePacScript(_proxyServer.ListenPort, srv?.Host);
+            _pacServer.UpdatePacScript(_tunnelService.ListenPort, srv?.Host);
         }
     }
 
@@ -1521,6 +1719,7 @@ public partial class MainWindow : Window
     {
         BuyProOverlay.Visibility = Visibility.Collapsed;
         ActivateKeyOverlay.Visibility = Visibility.Collapsed;
+        UninstallConfirmOverlay.Visibility = Visibility.Collapsed;
     }
 
     private void BuyPreset_Click(object sender, RoutedEventArgs e)
@@ -1589,25 +1788,35 @@ public partial class MainWindow : Window
             ActivateKeyTextBox.Text = System.Windows.Clipboard.GetText().Trim();
     }
 
-    private void SubmitActivateKey_Click(object sender, RoutedEventArgs e)
+    private async void SubmitActivateKey_Click(object sender, RoutedEventArgs e)
     {
-        var outcome = _subscription.ActivateKey(ActivateKeyTextBox.Text);
-        if (!outcome.Success)
+        SubmitActivateKeyBtn.IsEnabled = false;
+        SubmitActivateKeyBtn.Content = "Проверка...";
+        try
         {
-            ActivateKeyErrorText.Text = outcome.ErrorMessage;
-            ActivateKeyErrorText.Visibility = Visibility.Visible;
-            return;
+            var outcome = await _subscription.ActivateKeyAsync(ActivateKeyTextBox.Text);
+            if (!outcome.Success)
+            {
+                ActivateKeyErrorText.Text = outcome.ErrorMessage;
+                ActivateKeyErrorText.Visibility = Visibility.Visible;
+                return;
+            }
+
+            ActivateKeyOverlay.Visibility = Visibility.Collapsed;
+            _proxies = _subscription.DecryptedProxies.ToList();
+            RebuildStrategiesList();
+            RebuildHomeProxiesList();
+            UpdateSubscriptionUi();
+            UpdateModeButtons();
+            UpdateHomeModeLayout();
+
+            ShowThankYouEnvelope(outcome.ThankYouCustomMessage);
         }
-
-        ActivateKeyOverlay.Visibility = Visibility.Collapsed;
-        _proxies = _subscription.DecryptedProxies.ToList();
-        RebuildStrategiesList();
-        RebuildHomeProxiesList();
-        UpdateSubscriptionUi();
-        UpdateModeButtons();
-        UpdateHomeModeLayout();
-
-        ShowThankYouEnvelope(outcome.ThankYouCustomMessage);
+        finally
+        {
+            SubmitActivateKeyBtn.IsEnabled = true;
+            SubmitActivateKeyBtn.Content = "Активировать";
+        }
     }
 
     public void ShowThankYouEnvelope(string? customMessage, bool instantForPreview = false)
@@ -1715,7 +1924,7 @@ public partial class MainWindow : Window
         if (_isConnected && sender == ProxyAllSwitch && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
             var srv = GetOrFallbackProxyServer();
-            _pacServer.UpdatePacScript(_proxyServer.ListenPort, srv?.Host);
+            _pacServer.UpdatePacScript(_tunnelService.ListenPort, srv?.Host);
         }
         else if (_isConnected && sender == GameFilterSwitch && _store.Settings.Mode is ConnectionMode.Dpi or ConnectionMode.Smart)
         {
@@ -1726,17 +1935,35 @@ public partial class MainWindow : Window
 
     private void UpdateOptionalPanelsVisibility()
     {
-        AnalyticsCard.Visibility = _store.Settings.ShowTrafficAnalytics ? Visibility.Visible : Visibility.Collapsed;
+        bool showAnalytics = _store.Settings.ShowTrafficAnalytics && !_store.Settings.PerformanceModeEnabled;
+        AnalyticsCard.Visibility = showAnalytics ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticsCard.Visibility = _store.Settings.EnableDiagnosticsLog ? Visibility.Visible : Visibility.Collapsed;
-        AnalyticsExpandedCharts.Visibility = _store.Settings.ShowTrafficAnalytics && WindowState == WindowState.Maximized
+        AnalyticsExpandedCharts.Visibility = showAnalytics && WindowState == WindowState.Maximized
             ? Visibility.Visible
             : Visibility.Collapsed;
+    }
+
+    private void PerformanceModeSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        bool perf = PerformanceModeSwitch.IsChecked == true;
+        _store.Settings.PerformanceModeEnabled = perf;
+        _store.SaveSettings();
+
+        if (perf)
+            _tickTimer.Stop();
+        else if (!_tickTimer.IsEnabled)
+            _tickTimer.Start();
+
+        if (TaskSchedulerService.IsAutostartEnabled())
+            TaskSchedulerService.SetAutostart(true, perf);
+
+        UpdateOptionalPanelsVisibility();
     }
 
     private void AutostartSwitch_Click(object sender, RoutedEventArgs e)
     {
         bool target = AutostartSwitch.IsChecked == true;
-        if (!TaskSchedulerService.SetAutostart(target))
+        if (!TaskSchedulerService.SetAutostart(target, _store.Settings.PerformanceModeEnabled))
         {
             AutostartSwitch.IsChecked = TaskSchedulerService.IsAutostartEnabled();
             _logger.Warn("Не удалось изменить задачу автозапуска в Планировщике задач.");
@@ -1769,14 +1996,72 @@ public partial class MainWindow : Window
         if (sender is not System.Windows.Controls.Button b || b.Tag is not string raw) return;
         _store.Settings.Theme = Enum.Parse<ThemePreference>(raw);
         _store.SaveSettings();
-        ThemeService.ApplyTheme(_store.Settings.Theme, this);
+        RefreshThemeVisuals();
+    }
+
+    private void PaletteSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button b || b.Tag is not string raw) return;
+        _store.Settings.Palette = Enum.Parse<ThemePalette>(raw);
+        _store.SaveSettings();
+        RefreshThemeVisuals();
+    }
+
+    private void RefreshThemeVisuals()
+    {
+        ThemeService.ApplyTheme(_store.Settings.Theme, this, _store.Settings.Palette);
         UpdateThemeButtons();
+        UpdatePaletteSwatches();
+        UpdateSortStrategiesButton();
         RebuildStrategiesList();
         RebuildHomeProxiesList();
         RebuildServicesView();
         UpdateModeButtons();
         UpdateIpSetButtons();
         RefreshAnalyticsUi();
+    }
+
+    private void UpdatePaletteSwatches()
+    {
+        (System.Windows.Controls.Button Btn, ThemePalette Pal)[] swatches =
+        [
+            (PaletteSystemBtn, ThemePalette.System),
+            (PaletteLavenderBtn, ThemePalette.Lavender),
+            (PaletteSageBtn, ThemePalette.Sage),
+            (PaletteOceanBtn, ThemePalette.Ocean),
+            (PaletteTerracottaBtn, ThemePalette.Terracotta),
+            (PaletteMonochromeBtn, ThemePalette.Monochrome)
+        ];
+
+        foreach (var (btn, pal) in swatches)
+        {
+            var (c1, c2) = ThemeService.GetPalettePreviewColors(pal);
+            bool active = _store.Settings.Palette == pal;
+
+            var ring = new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
+                Padding = new Thickness(2.5),
+                BorderThickness = new Thickness(active ? 2 : 1),
+                BorderBrush = active
+                    ? (Brush)FindResource("MdPrimaryBrush")
+                    : (Brush)FindResource("MdOutlineVariantBrush"),
+                Background = Brushes.Transparent
+            };
+
+            var splitGrid = new Grid { Width = 27, Height = 27, Clip = new EllipseGeometry(new Point(13.5, 13.5), 13.5, 13.5) };
+            splitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            splitGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var left = new Border { Background = new SolidColorBrush(c1) };
+            var right = new Border { Background = new SolidColorBrush(c2) };
+            Grid.SetColumn(right, 1);
+            splitGrid.Children.Add(left);
+            splitGrid.Children.Add(right);
+            ring.Child = splitGrid;
+            btn.Content = ring;
+        }
     }
 
     private void UpdateThemeButtons()
@@ -1812,7 +2097,7 @@ public partial class MainWindow : Window
         if (_isConnected && _selectedCustomListTab == 1 && _store.Settings.Mode is ConnectionMode.Proxy or ConnectionMode.Smart)
         {
             var srv = GetOrFallbackProxyServer();
-            _pacServer.UpdatePacScript(_proxyServer.ListenPort, srv?.Host);
+            _pacServer.UpdatePacScript(_tunnelService.ListenPort, srv?.Host);
         }
 
         SaveListsBtn.Content = "Сохранено";
@@ -1982,6 +2267,170 @@ public partial class MainWindow : Window
         System.Windows.Clipboard.SetText(_logger.GetSnapshotText());
     }
 
+    private async void ResetNetworkButton_Click(object sender, RoutedEventArgs e)
+    {
+        ResetNetworkBtn.IsEnabled = false;
+        ResetNetworkStatusText.Visibility = Visibility.Visible;
+        ResetNetworkStatusText.Text = "Сброс обхода и очистка DNS-кэша...";
+        try
+        {
+            if (_isConnected)
+                await DisconnectAsync();
+
+            _engine.Stop();
+            _tunnelService.Stop();
+            CoreEngineService.KillOrphanCoreProcesses();
+            CoreEngineService.UnloadWinDivertDriver();
+            _pacServer.StopAndRestorePac();
+
+            await Task.Run(() =>
+            {
+                using var p = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "ipconfig.exe",
+                    Arguments = "/flushdns",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+                p?.WaitForExit(4000);
+            });
+
+            _logger.Info("Выполнен сброс сети: процессы остановлены, WinDivert выгружен, PAC восстановлен, DNS-кэш очищен.");
+            ResetNetworkStatusText.Text = "Готово: WinDivert выгружен, системный прокси сброшен, DNS-кэш очищен.";
+        }
+        catch (Exception ex)
+        {
+            ResetNetworkStatusText.Text = $"Ошибка сброса: {ex.Message}";
+        }
+        finally
+        {
+            ResetNetworkBtn.IsEnabled = true;
+        }
+    }
+
+    private void UninstallAppButton_Click(object sender, RoutedEventArgs e)
+    {
+        UninstallWipeAllCheckBox.IsChecked = false;
+        ShowOverlayAnimated(UninstallConfirmOverlay);
+    }
+
+    private async void ConfirmUninstallButton_Click(object sender, RoutedEventArgs e)
+    {
+        ConfirmUninstallBtn.IsEnabled = false;
+        bool wipeAll = UninstallWipeAllCheckBox.IsChecked == true;
+        UninstallConfirmOverlay.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            if (_isConnected)
+                await DisconnectAsync();
+
+            _engine.Stop();
+            _tunnelService.Stop();
+            CoreEngineService.KillOrphanCoreProcesses();
+            CoreEngineService.UnloadWinDivertDriver();
+            _pacServer.StopAndRestorePac();
+            TaskSchedulerService.RemoveAutostartTask();
+
+            try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ouRoute", throwOnMissingSubKey: false); } catch { }
+
+            string desktopShortcut = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "ouRoute.lnk");
+            string startMenuDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "ouForge");
+            try { if (File.Exists(desktopShortcut)) File.Delete(desktopShortcut); } catch { }
+            try { if (Directory.Exists(startMenuDir)) Directory.Delete(startMenuDir, recursive: true); } catch { }
+
+            string installDir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
+            string dataDir = System.IO.Path.GetFullPath(AppPaths.DataDir);
+            string fullInstallDir = System.IO.Path.GetFullPath(installDir);
+
+            // Schedule delayed cleanup script outside the install folder to delete locked executables cleanly
+            var sb = new StringBuilder();
+            sb.Append("@echo off\r\n");
+            sb.Append("ping 127.0.0.1 -n 3 >nul\r\n");
+
+            if (wipeAll)
+            {
+                sb.Append($"if exist \"{fullInstallDir}\" rmdir /s /q \"{fullInstallDir}\"\r\n");
+                sb.Append($"if exist \"{dataDir}\" rmdir /s /q \"{dataDir}\"\r\n");
+                string forgeRoot = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ouForge");
+                sb.Append($"if exist \"{forgeRoot}\" rmdir /s /q \"{forgeRoot}\"\r\n");
+            }
+            else
+            {
+                // Preserve AppData\ouForge\ouRoute\data even when installed in AppData\ouForge\ouRoute!
+                string coreSub = System.IO.Path.Combine(fullInstallDir, "core");
+                sb.Append($"if exist \"{coreSub}\" rmdir /s /q \"{coreSub}\"\r\n");
+                foreach (string name in new[] { "ouRoute.exe", "Uninstall.exe", "ouRoute.dll", "ouRoute.deps.json", "ouRoute.runtimeconfig.json" })
+                {
+                    string fp = System.IO.Path.Combine(fullInstallDir, name);
+                    sb.Append($"if exist \"{fp}\" del /f /q \"{fp}\"\r\n");
+                }
+            }
+            sb.Append("del /f /q \"%~f0\"\r\n");
+
+            string cmdPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ouRoute_uninstall_{Guid.NewGuid():N}.cmd");
+            File.WriteAllText(cmdPath, sb.ToString(), new UTF8Encoding(false));
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c \"{cmdPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+        }
+        finally
+        {
+            _isClosingConfirmed = true;
+            Close();
+        }
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+            ScheduleNetworkRecovery("выход из сна");
+    }
+
+    private void OnNetworkChanged(object? sender, EventArgs e) => ScheduleNetworkRecovery("смена сети");
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable)
+            ScheduleNetworkRecovery("сеть доступна");
+    }
+
+    private void ScheduleNetworkRecovery(string reason)
+    {
+        if (!_isConnected || _isBusyConnecting)
+            return;
+
+        _recoveryDebounceCts?.Cancel();
+        _recoveryDebounceCts?.Dispose();
+        _recoveryDebounceCts = new CancellationTokenSource();
+        var token = _recoveryDebounceCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2500, token);
+                if (token.IsCancellationRequested) return;
+
+                await Dispatcher.InvokeAsync(async () =>
+                {
+                    if (!_isConnected || _isBusyConnecting) return;
+                    _logger.Info($"Автовосстановление обхода ({reason})...");
+                    await DisconnectAsync(unexpected: true);
+                    await ConnectAsync();
+                });
+            }
+            catch { }
+        }, token);
+    }
+
     #endregion
 
     #region Navigation, Adaptive Layout & Safe Exit
@@ -2100,6 +2549,10 @@ public partial class MainWindow : Window
     {
         if (_isClosingConfirmed)
         {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+            _recoveryDebounceCts?.Cancel();
             _tickTimer.Stop();
             _trayIcon?.Dispose();
             ((App)System.Windows.Application.Current).EmergencyCleanup();

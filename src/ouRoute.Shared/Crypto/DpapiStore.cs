@@ -1,7 +1,5 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using Microsoft.Win32;
 
 namespace ouRoute.Shared.Crypto;
 
@@ -37,62 +35,30 @@ public static class DpapiStore
 }
 
 /// <summary>
-/// Anti-replay store saving redeemed KeyId hashes in both DPAPI file and HKCU registry.
+/// Anti-replay store saving redeemed KeyId hashes exclusively in a DPAPI-protected file (zero registry trace).
 /// </summary>
 public sealed class RedeemedKeyStore
 {
-    private const string RegistryPath = @"Software\ouForge\ouRoute\RedeemedKeys";
     private readonly string _dpapiFilePath;
-    private readonly bool _useRegistry;
 
-    public RedeemedKeyStore(string dpapiFilePath, bool useRegistry = true)
+    public RedeemedKeyStore(string dpapiFilePath)
     {
         _dpapiFilePath = dpapiFilePath;
-        _useRegistry = useRegistry;
     }
 
     public bool IsRedeemed(string keyIdHex)
     {
         string normalized = keyIdHex.Trim().ToLowerInvariant();
         var set = DpapiStore.LoadProtectedJson<HashSet<string>>(_dpapiFilePath);
-        if (set is not null && set.Contains(normalized))
-            return true;
-
-        if (_useRegistry)
-        {
-            try
-            {
-                using var key = Registry.CurrentUser.OpenSubKey(RegistryPath, writable: false);
-                if (key?.GetValue(normalized) is not null)
-                    return true;
-            }
-            catch
-            {
-                // Best-effort registry check
-            }
-        }
-
-        return false;
+        return set is not null && set.Contains(normalized);
     }
 
     public void MarkRedeemed(string keyIdHex)
     {
         string normalized = keyIdHex.Trim().ToLowerInvariant();
-        var set = DpapiStore.LoadProtectedJson<HashSet<string>>(_dpapiFilePath) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var set = DpapiStore.LoadProtectedJson<HashSet<string>>(_dpapiFilePath)
+            ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         set.Add(normalized);
         DpapiStore.SaveProtectedJson(_dpapiFilePath, set);
-
-        if (_useRegistry)
-        {
-            try
-            {
-                using var key = Registry.CurrentUser.CreateSubKey(RegistryPath, writable: true);
-                key?.SetValue(normalized, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), RegistryValueKind.String);
-            }
-            catch
-            {
-                // Best-effort registry persistence
-            }
-        }
     }
 }

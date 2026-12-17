@@ -32,7 +32,7 @@ public static class TaskSchedulerService
         }
     }
 
-    public static bool SetAutostart(bool enable)
+    public static bool SetAutostart(bool enable, bool performanceMode = false)
     {
         if (!enable)
             return RemoveAutostartTask();
@@ -41,7 +41,8 @@ public static class TaskSchedulerService
         if (string.IsNullOrWhiteSpace(exePath))
             return false;
 
-        string tr = $"\\\"{exePath}\\\" --autostart";
+        string flag = performanceMode ? "--perf-autostart" : "--autostart";
+        string tr = $"\\\"{exePath}\\\" {flag}";
         var psi = new ProcessStartInfo
         {
             FileName = "schtasks.exe",

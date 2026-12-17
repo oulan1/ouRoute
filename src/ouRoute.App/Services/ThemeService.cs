@@ -79,7 +79,28 @@ public static class ThemeService
         }
     }
 
-    public static void ApplyTheme(ThemePreference preference, Window? window = null)
+    public static (Color Primary, Color Secondary) GetPalettePreviewColors(ThemePalette palette) => palette switch
+    {
+        ThemePalette.Lavender => (Color.FromRgb(184, 156, 255), Color.FromRgb(64, 48, 108)),
+        ThemePalette.Sage => (Color.FromRgb(118, 214, 156), Color.FromRgb(32, 74, 52)),
+        ThemePalette.Ocean => (Color.FromRgb(110, 198, 255), Color.FromRgb(28, 66, 98)),
+        ThemePalette.Terracotta => (Color.FromRgb(255, 158, 128), Color.FromRgb(94, 45, 34)),
+        ThemePalette.Monochrome => (Color.FromRgb(228, 228, 236), Color.FromRgb(56, 56, 66)),
+        _ => GetSystemSwatchPair()
+    };
+
+    private static (Color Primary, Color Secondary) GetSystemSwatchPair()
+    {
+        var accent = GetSystemAccentColor();
+        var (h, s, _) = RgbToHsl(accent);
+        s = Math.Clamp(s, 0.35, 0.78);
+        return (HslToRgb(h, s, 0.72), HslToRgb(h, s * 0.60, 0.28));
+    }
+
+    public static void ApplyTheme(
+        ThemePreference preference,
+        Window? window = null,
+        ThemePalette palette = ThemePalette.System)
     {
         bool isDark = preference switch
         {
@@ -88,36 +109,47 @@ public static class ThemeService
             _ => IsSystemDarkTheme()
         };
 
-        var accent = GetSystemAccentColor();
-        var (hue, sat, _) = RgbToHsl(accent);
-        sat = Math.Clamp(sat, 0.35, 0.78);
-
         var res = System.Windows.Application.Current.Resources;
 
-        // Material Design 3 semantic tokens
-        Color primary = isDark
-            ? HslToRgb(hue, Math.Min(0.75, sat), 0.74)
-            : HslToRgb(hue, Math.Min(0.80, sat), 0.42);
+        bool isMonochrome = palette == ThemePalette.Monochrome;
+        Color seed = palette switch
+        {
+            ThemePalette.Lavender => Color.FromRgb(155, 123, 255),
+            ThemePalette.Sage => Color.FromRgb(77, 184, 122),
+            ThemePalette.Ocean => Color.FromRgb(59, 164, 232),
+            ThemePalette.Terracotta => Color.FromRgb(232, 120, 85),
+            ThemePalette.Monochrome => Color.FromRgb(160, 160, 168),
+            _ => GetSystemAccentColor()
+        };
+
+        var (hue, sat, _) = RgbToHsl(seed);
+        sat = isMonochrome ? 0.0 : Math.Clamp(sat, 0.38, 0.78);
+
+        // Material You (M3) semantic tokens
+        Color primary = isMonochrome
+            ? (isDark ? Color.FromRgb(232, 232, 238) : Color.FromRgb(32, 32, 38))
+            : (isDark ? HslToRgb(hue, Math.Min(0.78, sat), 0.76) : HslToRgb(hue, Math.Min(0.82, sat), 0.41));
         Color onPrimary = EnsureContrastText(primary);
 
-        Color primaryContainer = isDark
-            ? HslToRgb(hue, sat * 0.65, 0.24)
-            : HslToRgb(hue, sat * 0.55, 0.90);
-        Color onPrimaryContainer = isDark
-            ? HslToRgb(hue, sat * 0.70, 0.92)
-            : HslToRgb(hue, sat * 0.75, 0.16);
+        Color primaryContainer = isMonochrome
+            ? (isDark ? Color.FromRgb(52, 52, 60) : Color.FromRgb(220, 220, 228))
+            : (isDark ? HslToRgb(hue, sat * 0.62, 0.24) : HslToRgb(hue, sat * 0.58, 0.90));
+        Color onPrimaryContainer = isMonochrome
+            ? (isDark ? Color.FromRgb(242, 242, 247) : Color.FromRgb(20, 20, 26))
+            : (isDark ? HslToRgb(hue, sat * 0.70, 0.93) : HslToRgb(hue, sat * 0.75, 0.16));
 
         bool canUseMica = window is not null && IsWindows11OrNewer && IsTransparencyEnabled();
 
-        // Subtle neutral ramp tinted slightly toward accent (per unslop + M3)
-        Color surface = isDark
-            ? Color.FromArgb((byte)(canUseMica ? 216 : 255), 11, 11, 14)
-            : Color.FromArgb((byte)(canUseMica ? 226 : 255), 247, 247, 250);
+        // Tonal neutral ramp subtly tinted toward palette hue (pure graphite/paper in Monochrome)
+        double neutralSat = isMonochrome ? 0.0 : Math.Min(0.14, sat * 0.18);
+        Color surfaceSolid = isDark ? HslToRgb(hue, neutralSat, 0.060) : HslToRgb(hue, neutralSat, 0.975);
+        Color surface = Color.FromArgb(
+            (byte)(canUseMica ? (isDark ? 216 : 226) : 255),
+            surfaceSolid.R, surfaceSolid.G, surfaceSolid.B);
 
-        Color surfaceSolid = isDark ? Color.FromRgb(14, 14, 18) : Color.FromRgb(248, 248, 251);
-        Color surfaceContainerLow = isDark ? Color.FromRgb(18, 18, 22) : Color.FromRgb(255, 255, 255);
-        Color surfaceContainer = isDark ? Color.FromRgb(23, 23, 29) : Color.FromRgb(241, 242, 246);
-        Color surfaceContainerHigh = isDark ? Color.FromRgb(31, 31, 39) : Color.FromRgb(233, 234, 240);
+        Color surfaceContainerLow = isDark ? HslToRgb(hue, neutralSat, 0.082) : Color.FromRgb(255, 255, 255);
+        Color surfaceContainer = isDark ? HslToRgb(hue, neutralSat, 0.105) : HslToRgb(hue, neutralSat, 0.945);
+        Color surfaceContainerHigh = isDark ? HslToRgb(hue, neutralSat, 0.142) : HslToRgb(hue, neutralSat, 0.910);
 
         Color onSurface = isDark ? Color.FromRgb(244, 244, 247) : Color.FromRgb(20, 20, 26);
         Color onSurfaceVariant = isDark ? Color.FromRgb(166, 166, 179) : Color.FromRgb(86, 88, 102);

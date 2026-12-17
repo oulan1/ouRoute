@@ -7,8 +7,8 @@ namespace ouRoute.App;
 
 public partial class App : System.Windows.Application
 {
-    private const string MutexName = @"Global\ouForge_ouRoute_SingleInstance_v1";
-    private const string ShowEventName = @"Global\ouForge_ouRoute_ShowWindow_v1";
+    public const string MutexName = @"Global\ouForge_ouRoute_SingleInstance_v1";
+    public const string ShowEventName = @"Global\ouForge_ouRoute_ShowWindow_v1";
 
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showWindowEvent;
@@ -17,7 +17,7 @@ public partial class App : System.Windows.Application
     private AppLogger? _logger;
     private SettingsStore? _store;
     private CoreEngineService? _coreEngine;
-    private LocalProxyServer? _proxyServer;
+    private VlessTunnelService? _tunnelService;
     private PacServerService? _pacServer;
     private MainWindow? _mainWindow;
 
@@ -30,9 +30,32 @@ public partial class App : System.Windows.Application
 
         if (!isFirstInstance)
         {
-            try { _showWindowEvent.Set(); } catch { }
-            Shutdown(0);
-            return;
+            // Retry briefly if handing over from --perf-host exit
+            bool acquired = false;
+            if (e.Args.Any(a => string.Equals(a, "--from-perf", StringComparison.OrdinalIgnoreCase)))
+            {
+                for (int i = 0; i < 15; i++)
+                {
+                    Thread.Sleep(200);
+                    try
+                    {
+                        acquired = _singleInstanceMutex.WaitOne(0);
+                        if (acquired) break;
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        acquired = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!acquired)
+            {
+                try { _showWindowEvent.Set(); } catch { }
+                Shutdown(0);
+                return;
+            }
         }
 
         _logger = new AppLogger();
@@ -40,7 +63,7 @@ public partial class App : System.Windows.Application
         _store.LoadAll();
 
         _coreEngine = new CoreEngineService(_logger);
-        _proxyServer = new LocalProxyServer(_logger);
+        _tunnelService = new VlessTunnelService(_logger);
         _pacServer = new PacServerService(_logger, _store);
 
         // Orphan cleanup after crash or abrupt termination, plus cleanup of temp update installers
@@ -60,9 +83,9 @@ public partial class App : System.Windows.Application
 
         bool isAutostart = e.Args.Any(a => string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase));
 
-        ThemeService.ApplyTheme(_store.Settings.Theme);
+        ThemeService.ApplyTheme(_store.Settings.Theme, null, _store.Settings.Palette);
 
-        _mainWindow = new MainWindow(_logger, _store, _coreEngine, _proxyServer, _pacServer, isAutostart);
+        _mainWindow = new MainWindow(_logger, _store, _coreEngine, _tunnelService, _pacServer, isAutostart);
         MainWindow = _mainWindow;
 
         if (isAutostart && _store.Settings.StartMinimizedToTray)
@@ -109,10 +132,31 @@ public partial class App : System.Windows.Application
     {
         try { _ipcCts?.Cancel(); } catch { }
         try { _coreEngine?.Stop(); } catch { }
-        try { _proxyServer?.Stop(); } catch { }
+        try { _tunnelService?.Stop(); } catch { }
         try { _pacServer?.StopAndRestorePac(); } catch { }
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         try { _singleInstanceMutex?.Dispose(); } catch { }
+    }
+
+    public void HandoverToPerfHost()
+    {
+        try { _ipcCts?.Cancel(); } catch { }
+        try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+        try { _singleInstanceMutex?.Dispose(); } catch { }
+        _singleInstanceMutex = null;
+
+        string? exe = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(exe))
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = "--perf-host",
+                UseShellExecute = false
+            });
+        }
+
+        Shutdown(0);
     }
 
     private static string? GetArgValue(string[] args, string flag)

@@ -6,20 +6,16 @@ namespace ouRoute.App.Services;
 public readonly record struct TrafficSample(long RxDelta, long TxDelta);
 
 /// <summary>
-/// Tracks session & cumulative uptime, exact Proxy bridge bytes/connections,
-/// lightweight NetworkInterface delta in DPI mode, and recent samples for bar charts.
+/// Tracks session &amp; cumulative uptime, lightweight NetworkInterface delta when enabled,
+/// and recent samples for bar charts. Zero polling overhead when traffic tracking is disabled.
 /// </summary>
 public sealed class AnalyticsService
 {
     private readonly SettingsStore _store;
-    private readonly LocalProxyServer _proxyServer;
     private readonly Queue<TrafficSample> _history = new();
     private const int MaxSamples = 12;
 
     private DateTimeOffset? _sessionStartedUtc;
-    private long _lastProxyRx;
-    private long _lastProxyTx;
-    private long _lastProxyConns;
     private long _lastNicRx;
     private long _lastNicTx;
     private int _lastTcpEstablished;
@@ -33,10 +29,9 @@ public sealed class AnalyticsService
     public long SessionConnections { get; private set; }
     public IReadOnlyList<TrafficSample> RecentSamples => [.. _history];
 
-    public AnalyticsService(SettingsStore store, LocalProxyServer proxyServer)
+    public AnalyticsService(SettingsStore store)
     {
         _store = store;
-        _proxyServer = proxyServer;
     }
 
     public void BeginSession()
@@ -48,12 +43,11 @@ public sealed class AnalyticsService
         SessionConnections = 0;
         _history.Clear();
 
-        _lastProxyRx = _proxyServer.BytesReceived;
-        _lastProxyTx = _proxyServer.BytesSent;
-        _lastProxyConns = _proxyServer.ConnectionsHandled;
-
-        (_lastNicRx, _lastNicTx) = ReadActiveNicBytes();
-        _lastTcpEstablished = ReadTcpEstablishedCount();
+        if (_store.Settings.ShowTrafficAnalytics && !_store.Settings.PerformanceModeEnabled)
+        {
+            (_lastNicRx, _lastNicTx) = ReadActiveNicBytes();
+            _lastTcpEstablished = ReadTcpEstablishedCount();
+        }
     }
 
     public void EndSession()
@@ -76,38 +70,17 @@ public sealed class AnalyticsService
         if (!trackTraffic)
             return;
 
-        long pRx = _proxyServer.BytesReceived;
-        long pTx = _proxyServer.BytesSent;
-        long pConns = _proxyServer.ConnectionsHandled;
-        long dProxyRx = Math.Max(0, pRx - _lastProxyRx);
-        long dProxyTx = Math.Max(0, pTx - _lastProxyTx);
-        long dProxyConns = Math.Max(0, pConns - _lastProxyConns);
-        _lastProxyRx = pRx;
-        _lastProxyTx = pTx;
-        _lastProxyConns = pConns;
+        var (nicRx, nicTx) = ReadActiveNicBytes();
+        long dNicRx = _lastNicRx > 0 ? Math.Max(0, nicRx - _lastNicRx) : 0;
+        long dNicTx = _lastNicTx > 0 ? Math.Max(0, nicTx - _lastNicTx) : 0;
+        _lastNicRx = nicRx;
+        _lastNicTx = nicTx;
 
-        if (mode == ConnectionMode.Proxy)
-        {
-            ApplyDelta(dProxyRx, dProxyTx, dProxyConns);
-        }
-        else
-        {
-            var (nicRx, nicTx) = ReadActiveNicBytes();
-            long dNicRx = Math.Max(0, nicRx - _lastNicRx);
-            long dNicTx = Math.Max(0, nicTx - _lastNicTx);
-            _lastNicRx = nicRx;
-            _lastNicTx = nicTx;
+        int tcpCount = ReadTcpEstablishedCount();
+        long dTcp = _lastTcpEstablished > 0 ? Math.Max(0, tcpCount - _lastTcpEstablished) : 0;
+        _lastTcpEstablished = tcpCount;
 
-            int tcpCount = ReadTcpEstablishedCount();
-            long dTcp = Math.Max(0, tcpCount - _lastTcpEstablished);
-            _lastTcpEstablished = tcpCount;
-
-            long rx = Math.Max(dNicRx, dProxyRx);
-            long tx = Math.Max(dNicTx, dProxyTx);
-            long conns = mode == ConnectionMode.Smart ? dProxyConns + dTcp : dTcp;
-            ApplyDelta(rx, tx, conns);
-        }
-
+        ApplyDelta(dNicRx, dNicTx, dTcp);
         _store.SaveAnalytics();
     }
 
