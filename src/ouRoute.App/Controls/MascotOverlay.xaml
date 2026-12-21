@@ -71,13 +71,67 @@
                         Width="96" Height="116"
                         IsHitTestVisible="False"/>
 
+                <!-- Soft Pixel Ground Shadow (reacts dynamically to hops, drag & sleep) -->
+                <Ellipse x:Name="GroundShadow"
+                         Width="50" Height="9"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Bottom"
+                         Margin="0,0,0,1"
+                         Fill="#44000000"
+                         IsHitTestVisible="False"
+                         RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="ShadowScale" ScaleX="1" ScaleY="1"/>
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+
+                <!-- Cozy Pixel-Art Pillow (pops in under head when Sleeping) -->
+                <Canvas x:Name="SleepPillow"
+                        Width="44" Height="28"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Margin="-2,0,0,2"
+                        Opacity="0"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        RenderTransformOrigin="0.5,0.75">
+                    <Canvas.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="PillowScale" ScaleX="0.4" ScaleY="0.4"/>
+                            <TranslateTransform x:Name="PillowTranslate" X="0" Y="8"/>
+                        </TransformGroup>
+                    </Canvas.RenderTransform>
+                    <!-- Corner tufts (dark outline) -->
+                    <Rectangle Width="4" Height="4" Canvas.Left="0" Canvas.Top="4" Fill="#2A2438"/>
+                    <Rectangle Width="4" Height="4" Canvas.Left="40" Canvas.Top="4" Fill="#2A2438"/>
+                    <Rectangle Width="4" Height="4" Canvas.Left="0" Canvas.Top="20" Fill="#2A2438"/>
+                    <Rectangle Width="4" Height="4" Canvas.Left="40" Canvas.Top="20" Fill="#2A2438"/>
+                    <!-- Outer cushion border -->
+                    <Rectangle Width="36" Height="22" Canvas.Left="4" Canvas.Top="3" Fill="#2A2438"/>
+                    <Rectangle Width="40" Height="16" Canvas.Left="2" Canvas.Top="6" Fill="#2A2438"/>
+                    <!-- Main fluffy fill (soft lavender-cream) -->
+                    <Rectangle Width="34" Height="18" Canvas.Left="5" Canvas.Top="5" Fill="#EDE9FE"/>
+                    <Rectangle Width="36" Height="12" Canvas.Left="4" Canvas.Top="8" Fill="#EDE9FE"/>
+                    <!-- Top highlight stripe -->
+                    <Rectangle Width="28" Height="4" Canvas.Left="8" Canvas.Top="6" Fill="#FFFFFF" Opacity="0.8"/>
+                    <!-- Mid soft shading -->
+                    <Rectangle Width="32" Height="5" Canvas.Left="6" Canvas.Top="17" Fill="#CFC3F5"/>
+                    <!-- Cozy indent where head rests -->
+                    <Rectangle Width="18" Height="3" Canvas.Left="13" Canvas.Top="11" Fill="#B8A7EB" Opacity="0.65"/>
+                    <!-- Corner tuft tips -->
+                    <Rectangle Width="2" Height="2" Canvas.Left="2" Canvas.Top="6" Fill="#DDD6FE"/>
+                    <Rectangle Width="2" Height="2" Canvas.Left="40" Canvas.Top="6" Fill="#DDD6FE"/>
+                    <Rectangle Width="2" Height="2" Canvas.Left="2" Canvas.Top="20" Fill="#C4B5FD"/>
+                    <Rectangle Width="2" Height="2" Canvas.Left="40" Canvas.Top="20" Fill="#C4B5FD"/>
+                </Canvas>
+
                 <!-- Animated Mascot Rig (Sprite + Pro Crown + Remote transform together) -->
                 <Grid x:Name="MascotRig"
                       Width="72" Height="90"
                       HorizontalAlignment="Center"
                       VerticalAlignment="Bottom"
                       Margin="0,0,0,2"
-                      RenderTransformOrigin="0.5,0.88">
+                      RenderTransformOrigin="0.5,0.82">
                     <Grid.RenderTransform>
                         <TransformGroup>
                             <ScaleTransform x:Name="RigScale" ScaleX="1" ScaleY="1"/>
@@ -121,6 +175,9 @@
                         <Rectangle Width="3" Height="3" Canvas.Left="13.5" Canvas.Top="10" Fill="#EF4444"/>
                         <Rectangle Width="2" Height="2" Canvas.Left="6.5" Canvas.Top="10.5" Fill="#A855F7"/>
                         <Rectangle Width="2" Height="2" Canvas.Left="21.5" Canvas.Top="10.5" Fill="#38BDF8"/>
+                        <Canvas.RenderTransform>
+                            <ScaleTransform x:Name="CrownScale" ScaleX="1" ScaleY="1"/>
+                        </Canvas.RenderTransform>
                     </Canvas>
 
                     <!-- Tiny Pixel Remote Control (pops out when toggling Zapret/bypass) -->
@@ -134,6 +191,7 @@
                             RenderTransformOrigin="0.2,0.5">
                         <Canvas.RenderTransform>
                             <TransformGroup>
+                                <ScaleTransform x:Name="RemoteScale" ScaleX="0.6" ScaleY="0.6"/>
                                 <RotateTransform x:Name="RemoteRotate" Angle="0"/>
                                 <TranslateTransform x:Name="RemoteTranslate" X="0" Y="0"/>
                             </TransformGroup>
@@ -151,6 +209,39 @@
                         <Rectangle Width="2" Height="2" Canvas.Left="9" Canvas.Top="17" Fill="#71717A"/>
                     </Canvas>
                 </Grid>
+
+                <!-- Cozy Pixel Blanket (tucks gently over lower half while Sleeping) -->
+                <Canvas x:Name="SleepBlanket"
+                        Width="50" Height="26"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,2,2"
+                        Opacity="0"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        RenderTransformOrigin="0.5,1">
+                    <Canvas.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="BlanketScale" ScaleX="1" ScaleY="0.7"/>
+                            <TranslateTransform x:Name="BlanketTranslate" X="0" Y="10"/>
+                        </TransformGroup>
+                    </Canvas.RenderTransform>
+                    <!-- Outline -->
+                    <Rectangle Width="48" Height="22" Canvas.Left="1" Canvas.Top="3" Fill="#1F192E"/>
+                    <Rectangle Width="44" Height="24" Canvas.Left="3" Canvas.Top="2" Fill="#1F192E"/>
+                    <!-- Blanket body (soft indigo/violet knit) -->
+                    <Rectangle Width="44" Height="18" Canvas.Left="3" Canvas.Top="5" Fill="#6D58B3"/>
+                    <!-- Folded top cuff -->
+                    <Rectangle Width="44" Height="5" Canvas.Left="3" Canvas.Top="4" Fill="#C4B5FD"/>
+                    <Rectangle Width="44" Height="2" Canvas.Left="3" Canvas.Top="8" Fill="#A78BFA"/>
+                    <!-- Cozy pixel stripes -->
+                    <Rectangle Width="44" Height="3" Canvas.Left="3" Canvas.Top="14" Fill="#8B74D4" Opacity="0.7"/>
+                    <Rectangle Width="44" Height="2" Canvas.Left="3" Canvas.Top="20" Fill="#534091"/>
+                    <!-- Tiny golden pixel stars on blanket -->
+                    <Rectangle Width="2" Height="2" Canvas.Left="11" Canvas.Top="11" Fill="#EDE9FE"/>
+                    <Rectangle Width="2" Height="2" Canvas.Left="24" Canvas.Top="17" Fill="#EDE9FE"/>
+                    <Rectangle Width="2" Height="2" Canvas.Left="36" Canvas.Top="11" Fill="#DDD6FE"/>
+                </Canvas>
             </Grid>
         </Canvas>
 
@@ -176,7 +267,10 @@
                     Panel.ZIndex="2"
                     RenderTransformOrigin="0.5,0.5">
                 <Border.RenderTransform>
-                    <ScaleTransform x:Name="BubbleScale" ScaleX="1" ScaleY="1"/>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="BubbleScale" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="BubbleTranslate" X="0" Y="0"/>
+                    </TransformGroup>
                 </Border.RenderTransform>
 
                 <Grid>
