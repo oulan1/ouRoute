@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
     private PacServerService? _pacServer;
     private TgWsProxyService? _tgWsProxy;
     private MainWindow? _mainWindow;
+    private bool _isHandingOverToPerf;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -134,20 +135,29 @@ public partial class App : System.Windows.Application
     public void EmergencyCleanup()
     {
         try { _ipcCts?.Cancel(); } catch { }
-        try { _coreEngine?.Stop(); } catch { }
-        try { _tunnelService?.Stop(); } catch { }
-        try { _pacServer?.StopAndRestorePac(); } catch { }
-        try { _tgWsProxy?.Stop(); } catch { }
+        if (!_isHandingOverToPerf)
+        {
+            try { _coreEngine?.Stop(); } catch { }
+            try { _tunnelService?.Stop(); } catch { }
+            try { _pacServer?.StopAndRestorePac(); } catch { }
+            try { _tgWsProxy?.Stop(); } catch { }
+        }
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         try { _singleInstanceMutex?.Dispose(); } catch { }
+        _singleInstanceMutex = null;
     }
 
     public void HandoverToPerfHost()
     {
+        _isHandingOverToPerf = true;
         try { _ipcCts?.Cancel(); } catch { }
+        try { _ipcCts?.Dispose(); } catch { }
+        _ipcCts = null;
         try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
         try { _singleInstanceMutex?.Dispose(); } catch { }
         _singleInstanceMutex = null;
+
+        try { _mainWindow?.Hide(); } catch { }
 
         string? exe = Environment.ProcessPath;
         if (!string.IsNullOrWhiteSpace(exe))
@@ -160,7 +170,10 @@ public partial class App : System.Windows.Application
             });
         }
 
-        Shutdown(0);
+        // Force immediate full exit of the WPF/DirectX GUI process so zero RAM stays pinned in background
+        try { _mainWindow?.Close(); } catch { }
+        try { Shutdown(0); } catch { }
+        Environment.Exit(0);
     }
 
     private static string? GetArgValue(string[] args, string flag)

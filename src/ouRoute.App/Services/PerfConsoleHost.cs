@@ -43,6 +43,12 @@ public static class PerfConsoleHost
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetConsoleCtrlHandler(ConsoleCtrlDelegate HandlerRoutine, bool Add);
 
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
     private static readonly ManualResetEventSlim ExitEvent = new(false);
     private static readonly object LifecycleSync = new();
     private static bool _cleanedUp;
@@ -175,6 +181,12 @@ public static class PerfConsoleHost
                 _activeStrategy?.Name ?? "—",
                 _activeProxy?.Name ?? (mode == ConnectionMode.Dpi ? "Не требуется" : "—"),
                 running: true);
+
+            // Drop temporary strategy catalog references & trim working set to minimize RAM footprint
+            freeStrategies = null!;
+            allStrategies = null!;
+            syncService = null!;
+            TrimWorkingSet();
 
             // Non-blocking keyboard listener for 'Q' while waiting for exit signal
             while (!ExitEvent.IsSet)
@@ -331,6 +343,20 @@ public static class PerfConsoleHost
                 ct: ct,
                 lightPerfFilter: true);
         }
+
+        TrimWorkingSet();
+    }
+
+    private static void TrimWorkingSet()
+    {
+        try
+        {
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+        }
+        catch { }
     }
 
     private static bool OnConsoleCtrl(uint ctrlType)

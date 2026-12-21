@@ -408,7 +408,7 @@ public static class SetupOperations
         if (key is null) return;
         key.SetValue("DisplayName", "ouRoute", RegistryValueKind.String);
         key.SetValue("Publisher", "ouForge", RegistryValueKind.String);
-        key.SetValue("DisplayVersion", "1.1.4", RegistryValueKind.String);
+        key.SetValue("DisplayVersion", "1.1.5", RegistryValueKind.String);
         key.SetValue("DisplayIcon", $"\"{Path.Combine(installDir, "ouRoute.exe")}\",0", RegistryValueKind.String);
         key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall", RegistryValueKind.String);

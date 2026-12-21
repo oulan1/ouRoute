@@ -187,6 +187,7 @@ public partial class MainWindow : Window
         GameFilterSwitch.IsChecked = _store.Settings.GameFilterEnabled;
         ProxyAllSwitch.IsChecked = _store.Settings.ProxyAllBrowserTraffic;
         StartMinimizedSwitch.IsChecked = _store.Settings.StartMinimizedToTray;
+        ShowMascotSwitch.IsChecked = _store.Settings.ShowMascot;
         ShowTrafficSwitch.IsChecked = _store.Settings.ShowTrafficAnalytics;
         PerformanceModeSwitch.IsChecked = _store.Settings.PerformanceModeEnabled;
         EnableLogSwitch.IsChecked = _store.Settings.EnableDiagnosticsLog;
@@ -223,6 +224,23 @@ public partial class MainWindow : Window
         RefreshAnalyticsUi();
         SelectNavPage(NavPage.Home);
         UpdateBuyPricePreview();
+
+        MascotOverlayControl.Configure(
+            enabled: _store.Settings.ShowMascot,
+            isPro: _subscription.State.HasProAccess,
+            savedX: _store.Settings.MascotX,
+            savedY: _store.Settings.MascotY,
+            savePosition: (x, y) =>
+            {
+                _store.Settings.MascotX = x;
+                _store.Settings.MascotY = y;
+                _store.SaveSettings();
+            },
+            cmdReliable: MascotReliableConnectAsync,
+            cmdAllInOne: MascotAllInOneAsync,
+            cmdDeepCheck: MascotDeepCheckAsync,
+            cmdRestartCore: MascotRestartCoreAsync,
+            cmdCheckAccess: MascotCheckAccessAsync);
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -279,6 +297,12 @@ public partial class MainWindow : Window
 
         if (_store.Settings.PerformanceModeEnabled)
         {
+            _isClosingConfirmed = true;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+            _recoveryDebounceCts?.Cancel();
+            MascotOverlayControl.StopAllTimersAndAnimations();
             _tgWsProxy.Stop();
             _store.SaveSettings();
             _tickTimer.Stop();
@@ -331,6 +355,9 @@ public partial class MainWindow : Window
                 _ => "Активно"
             };
             UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
+            TriggerMascotRemotePress(activating: true);
+            if (_subscription.State.HasProAccess)
+                MascotOverlayControl.TriggerRoyalCelebrate();
 
             bool needsProxyProbe = mode is ConnectionMode.Proxy or ConnectionMode.Smart;
             bool needsDeferredStart = _subscription.State.Status == SubscriptionStatus.PendingActivation &&
@@ -386,6 +413,8 @@ public partial class MainWindow : Window
         }
 
         UpdateHeroVisualState("Отключено", unexpected ? "Соединение прервано" : "Готов к запуску обхода", active: false, busy: false);
+        if (!unexpected)
+            TriggerMascotRemotePress(activating: false);
         SessionTimerText.Text = "00:00";
         RefreshAnalyticsUi();
         return Task.CompletedTask;
@@ -938,6 +967,9 @@ public partial class MainWindow : Window
                 ? $"{strategy.Name} + {next.Name}"
                 : $"{next.Name} ({next.PrimaryProtocolLabel})";
             UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
+            TriggerMascotRemotePress(activating: true);
+            if (_subscription.State.HasProAccess)
+                MascotOverlayControl.TriggerRoyalCelebrate();
             _logger.Info($"Failover: автопереключение VLESS на {next.Name}{(latency.HasValue ? $" ({latency} мс)" : "")}.");
         }
         catch (Exception ex)
@@ -1713,6 +1745,7 @@ public partial class MainWindow : Window
     private void UpdateSubscriptionUi()
     {
         var sub = _subscription.State;
+        MascotOverlayControl?.SetProStatus(sub.HasProAccess);
         if (sub.ClockTamperDetected)
         {
             SubTitleText.Text = "Проблема с системным временем";
@@ -1975,9 +2008,12 @@ public partial class MainWindow : Window
         _store.Settings.GameFilterEnabled = GameFilterSwitch.IsChecked == true;
         _store.Settings.ProxyAllBrowserTraffic = ProxyAllSwitch.IsChecked == true;
         _store.Settings.StartMinimizedToTray = StartMinimizedSwitch.IsChecked == true;
+        _store.Settings.ShowMascot = ShowMascotSwitch.IsChecked == true;
         _store.Settings.ShowTrafficAnalytics = ShowTrafficSwitch.IsChecked == true;
         _store.Settings.EnableDiagnosticsLog = EnableLogSwitch.IsChecked == true;
         _store.SaveSettings();
+
+        MascotOverlayControl.SetEnabled(_store.Settings.ShowMascot);
 
         _logger.IsEnabled = _store.Settings.EnableDiagnosticsLog;
         if (!_store.Settings.EnableDiagnosticsLog)
@@ -2799,6 +2835,7 @@ public partial class MainWindow : Window
             NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
             NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
             _recoveryDebounceCts?.Cancel();
+            MascotOverlayControl.StopAllTimersAndAnimations();
             _tickTimer.Stop();
             _trayIcon?.Dispose();
             ((App)System.Windows.Application.Current).EmergencyCleanup();
@@ -2825,6 +2862,207 @@ public partial class MainWindow : Window
         _isClosingConfirmed = true;
         Close();
     }
+
+    #region Mascot Assistant Hooks & Real Quick Commands
+
+    private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && MascotOverlayControl.HandleEscapeKey())
+            e.Handled = true;
+    }
+
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        MascotOverlayControl?.NotifyActivity();
+    }
+
+    private void TriggerMascotRemotePress(bool activating)
+    {
+        try
+        {
+            if (MascotOverlayControl is null || !MascotOverlayControl.IsLoaded || !_store.Settings.ShowMascot)
+                return;
+
+            if (_activePage == NavPage.Home && HeroConnectButton.IsLoaded)
+            {
+                var pt = HeroConnectButton.TranslatePoint(
+                    new Point(HeroConnectButton.ActualWidth / 2.0, HeroConnectButton.ActualHeight / 2.0),
+                    MascotOverlayControl);
+                MascotOverlayControl.TriggerRemotePress(pt, activating);
+            }
+            else
+            {
+                MascotOverlayControl.TriggerRemotePress(new Point(MascotOverlayControl.ActualWidth * 0.5, 160), activating);
+            }
+        }
+        catch { }
+    }
+
+    private async Task<string> MascotReliableConnectAsync()
+    {
+        if (_deepCheckCts is not null)
+            return "Сейчас уже идёт проверка профилей — дождись её окончания или останови её.";
+
+        if (_isConnected)
+            await DisconnectAsync();
+
+        var strats = GetAllAvailableStrategies();
+        if (strats.Count == 0)
+            return "Список профилей пуст — попробуй нажать «Обновить» на главной.";
+
+        using var cts = new CancellationTokenSource();
+        var progress = new Progress<DeepCheckProgress>(p =>
+        {
+            _checkingStrategyId = p.CurrentProfileId;
+            UpdateHeroVisualState("Автоподбор...", $"{p.CompletedProfiles + 1}/{p.TotalProfiles}: {p.CurrentProfileName}", false, true);
+        });
+
+        var best = await _deepCheckService.RunQuickAutoSelectAsync(strats, progress, cts.Token);
+        _checkingStrategyId = null;
+        if (best is null)
+        {
+            RebuildStrategiesList();
+            UpdateHeroVisualState("Отключено", "Рабочий профиль не найден", false, false);
+            return "Не удалось найти профиль с 0 ошибок на быстрых целях. Запусти «Глубокий анализ» или включи TG Proxy в усиленном режиме.";
+        }
+
+        _store.Settings.SelectedStrategyId = best.Id;
+        _store.SaveSettings();
+        RebuildStrategiesList();
+        await ConnectAsync();
+        return _isConnected
+            ? $"Готово! Подобрала и подключила «{best.Name}». Соединение активно!"
+            : $"Выбрала «{best.Name}», но запуск вернул ошибку. Проверь диагностику или запусти «Перезапуск ядра».";
+    }
+
+    private async Task<string> MascotAllInOneAsync()
+    {
+        var parts = new List<string>();
+
+        if (!_tgWsProxy.IsRunning)
+            await SetTgProxyRunningAsync(true);
+        parts.Add(_tgWsProxy.IsRunning
+            ? $"TG Proxy активен (127.0.0.1:{_tgWsProxy.Port})"
+            : $"TG Proxy не запустился ({_tgWsProxy.LastError ?? "проверь порт"})");
+
+        if (!_isConnected)
+            await ConnectAsync();
+        parts.Add(_isConnected
+            ? $"Обход {_store.Settings.Mode} активен"
+            : "Обход не запустился — проверь выбранный профиль");
+
+        return "Всё в одном:\n• " + string.Join("\n• ", parts);
+    }
+
+    private async Task<string> MascotDeepCheckAsync()
+    {
+        if (_deepCheckCts is not null)
+            return "Глубокая проверка уже выполняется — можешь следить за прогрессом в «Настройках».";
+
+        if (_isConnected)
+            await DisconnectAsync();
+
+        var strats = GetAllAvailableStrategies();
+        _deepCheckCts = new CancellationTokenSource();
+        DeepCheckActionBtn.Content = "Отмена";
+        DeepCheckProgressBar.Visibility = Visibility.Visible;
+        DeepCheckProgressBar.Value = 0;
+
+        try
+        {
+            var progress = new Progress<DeepCheckProgress>(p =>
+            {
+                double pct = p.TotalProfiles > 0 ? (double)p.CompletedProfiles / p.TotalProfiles * 100.0 : 0;
+                DeepCheckProgressBar.Value = pct;
+                DeepCheckStatusText.Text = $"{p.CompletedProfiles}/{p.TotalProfiles}: {p.CurrentProfileName}";
+                _checkingStrategyId = p.LatestResult is null ? p.CurrentProfileId : null;
+            });
+
+            var results = await _deepCheckService.RunDeepCheckAsync(strats, progress, _deepCheckCts.Token);
+            int perfect = results.Values.Count(r => r.Errors == 0);
+            var top = results.Values.OrderBy(r => r.Errors).ThenBy(r => r.AverageLatencyMs == 0 ? int.MaxValue : r.AverageLatencyMs).FirstOrDefault();
+            string topName = top is not null
+                ? strats.FirstOrDefault(s => s.Id == top.StrategyId)?.Name ?? top.StrategyId
+                : "—";
+
+            RebuildStrategiesList();
+            DeepCheckStatusText.Text = $"Проверка завершена ({strats.Count} профилей)";
+            return top is not null
+                ? $"Глубокий анализ готов ({strats.Count} профилей)!\nБез ошибок: {perfect}\nЛучший: «{topName}» ({top.Errors} ош. · ~{top.AverageLatencyMs} мс)."
+                : "Глубокий анализ завершён.";
+        }
+        finally
+        {
+            _checkingStrategyId = null;
+            _deepCheckCts?.Dispose();
+            _deepCheckCts = null;
+            DeepCheckActionBtn.Content = "Запустить";
+            DeepCheckProgressBar.Visibility = Visibility.Collapsed;
+            RebuildStrategiesList();
+        }
+    }
+
+    private async Task<string> MascotRestartCoreAsync()
+    {
+        bool wasConnected = _isConnected;
+        await Task.Run(() =>
+        {
+            _engine.Stop();
+            CoreEngineService.StopCompetingZapret(_logger);
+            CoreEngineService.UnloadWinDivertDriver();
+            _pacServer.StopAndRestorePac();
+        });
+        _isConnected = false;
+
+        if (wasConnected)
+        {
+            await ConnectAsync();
+            return _isConnected
+                ? "Ядро ouCore и драйвер WinDivert чисто перезапущены, соединение восстановлено!"
+                : "Ядро сброшено, но повторное подключение завершилось ошибкой. Попробуй «Надёжное подключение».";
+        }
+
+        UpdateHeroVisualState("Отключено", "Ядро и WinDivert сброшены", false, false);
+        return "Ядро ouCore остановлено, WinDivert выгружен и зависшие фильтры сброшены. Можешь подключаться заново!";
+    }
+
+    private async Task<string> MascotCheckAccessAsync()
+    {
+        var targets = new (string Name, string Url)[]
+        {
+            ("Discord", "https://discord.com"),
+            ("YouTube", "https://www.youtube.com"),
+            ("Telegram Web", "https://web.telegram.org")
+        };
+
+        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(4) };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(5) };
+
+        var checks = targets.Select(async t =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Head, t.Url);
+                using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+                sw.Stop();
+                return $"• {t.Name}: доступен ({(int)resp.StatusCode}, {sw.ElapsedMilliseconds} мс)";
+            }
+            catch
+            {
+                sw.Stop();
+                return $"• {t.Name}: нет ответа / сброс";
+            }
+        });
+
+        var lines = await Task.WhenAll(checks);
+        string tgLine = _tgWsProxy.IsRunning
+            ? $"• TG WS Proxy: работает (127.0.0.1:{_tgWsProxy.Port})"
+            : "• TG WS Proxy: выключен";
+        return "Проверка доступа:\n" + string.Join("\n", lines) + "\n" + tgLine;
+    }
+
+    #endregion
 
     private void StyleSegmentedButton(System.Windows.Controls.Button btn, bool selected)
     {

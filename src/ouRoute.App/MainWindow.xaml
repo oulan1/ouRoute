@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:svc="clr-namespace:ouRoute.App.Services"
+        xmlns:ctl="clr-namespace:ouRoute.App.Controls"
         Title="ouRoute — by ouForge"
         Width="420" Height="660"
         MinWidth="420" MinHeight="660"
@@ -13,7 +14,9 @@
         Foreground="{DynamicResource MdOnSurfaceBrush}"
         FontFamily="Segoe UI Variable Text, Segoe UI"
         Closing="Window_Closing"
-        StateChanged="Window_StateChanged">
+        StateChanged="Window_StateChanged"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewMouseDown="Window_PreviewMouseDown">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44"
@@ -685,6 +688,18 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Показывать помощника" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Интерактивный пиксель-арт ассистент с чатом и быстрыми командами" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ShowMascotSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
                                         <TextBlock Text="Аналитика трафика" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
                                         <TextBlock Text="Подсчёт объёма трафика, столбцы и диаграммы" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                     </StackPanel>
@@ -1024,6 +1039,9 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        <!-- Interactive Pixel-Art Mascot Assistant Overlay -->
+        <ctl:MascotOverlay x:Name="MascotOverlayControl" Grid.Row="1" Panel.ZIndex="80"/>
 
         <!-- 4. Two-Step Animated Thank-You Envelope Overlay -->
         <Grid x:Name="ThankYouEnvelopeOverlay" Grid.RowSpan="2" Panel.ZIndex="100" Background="#F0060609" Visibility="Collapsed" Opacity="0">

@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>ouRoute.App.Program</StartupObject>
     <AssemblyName>ouRoute</AssemblyName>
-    <Version>1.1.4</Version>
+    <Version>1.1.5</Version>
     <Company>ouForge</Company>
     <Product>ouRoute</Product>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -33,6 +33,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="..\..\assets\ouRoute.ico" Link="Assets\ouRoute.ico" />
+    <Resource Include="..\..\assets\mascot.png" Link="Assets\mascot.png" />
     <EmbeddedResource Include="..\..\data\strategies.json" Link="FallbackData\strategies.json" />
     <EmbeddedResource Include="..\..\data\list-general.txt" Link="FallbackData\list-general.txt" />
     <EmbeddedResource Include="..\..\data\list-google.txt" Link="FallbackData\list-google.txt" />

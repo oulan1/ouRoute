@@ -1,0 +1,323 @@
+<UserControl x:Class="ouRoute.App.Controls.MascotOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="clr-namespace:ouRoute.App.Services"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             SizeChanged="Overlay_SizeChanged">
+
+    <Grid x:Name="RootLayer">
+        <!-- Dimmed Backdrop (visible only when speech bubble chat is open) -->
+        <Border x:Name="ChatDimBackdrop"
+                Background="#94050508"
+                Visibility="Collapsed"
+                Opacity="0"
+                Panel.ZIndex="10"
+                MouseLeftButtonDown="ChatDimBackdrop_MouseLeftButtonDown"/>
+
+        <!-- Remote-Control Pixel Signal Waves Canvas (above normal UI, behind mascot) -->
+        <Canvas x:Name="SignalWaveCanvas"
+                IsHitTestVisible="False"
+                Panel.ZIndex="15"/>
+
+        <!-- Draggable Mascot Container -->
+        <Canvas x:Name="MascotCanvas"
+                Panel.ZIndex="20">
+            <Grid x:Name="MascotHost"
+                  Width="96" Height="116"
+                  Cursor="Hand"
+                  Background="Transparent"
+                  MouseLeftButtonDown="MascotHost_MouseLeftButtonDown"
+                  MouseMove="MascotHost_MouseMove"
+                  MouseLeftButtonUp="MascotHost_MouseLeftButtonUp"
+                  MouseEnter="MascotHost_MouseEnter"
+                  MouseLeave="MascotHost_MouseLeave">
+
+                <!-- Pixel Bored Thought Bubble ("..." / "?") -->
+                <Border x:Name="BoredBubble"
+                        Visibility="Collapsed"
+                        Opacity="0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,0,-2,0"
+                        Background="{DynamicResource MdSurfaceSolidBrush}"
+                        BorderBrush="{DynamicResource MdOutlineVariantBrush}"
+                        BorderThickness="1.5"
+                        CornerRadius="4"
+                        Padding="5,2"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="BoredBubbleText"
+                               Text="..."
+                               FontFamily="Cascadia Mono, Consolas"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource MdOnSurfaceBrush}"/>
+                </Border>
+
+                <!-- Pixel Sleep Zzz Layer -->
+                <Canvas x:Name="SleepZzzCanvas"
+                        Width="96" Height="116"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed"/>
+
+                <!-- Pixel Talking Waves / Notes Layer -->
+                <Canvas x:Name="TalkWavesCanvas"
+                        Width="96" Height="116"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed"/>
+
+                <!-- Rare Pro Golden Pixel Sparkles -->
+                <Canvas x:Name="ProSparklesCanvas"
+                        Width="96" Height="116"
+                        IsHitTestVisible="False"/>
+
+                <!-- Animated Mascot Rig (Sprite + Pro Crown + Remote transform together) -->
+                <Grid x:Name="MascotRig"
+                      Width="72" Height="90"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Bottom"
+                      Margin="0,0,0,2"
+                      RenderTransformOrigin="0.5,0.88">
+                    <Grid.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="RigScale" ScaleX="1" ScaleY="1"/>
+                            <RotateTransform x:Name="RigRotate" Angle="0"/>
+                            <TranslateTransform x:Name="RigTranslate" X="0" Y="0"/>
+                        </TransformGroup>
+                    </Grid.RenderTransform>
+
+                    <!-- Crisp Pixel-Art Sprite (2x integer scale of 36x45 PNG) -->
+                    <Image x:Name="MascotImage"
+                           Source="pack://application:,,,/Assets/mascot.png"
+                           Width="72" Height="90"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           SnapsToDevicePixels="True"/>
+
+                    <!-- Pro-Only Pixel Golden Crown (anchored to head, moves/sleeps with mascot) -->
+                    <Canvas x:Name="ProCrown"
+                            Width="30" Height="18"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Margin="0,-8,0,0"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                        <!-- Shadow/outline row -->
+                        <Rectangle Width="24" Height="3" Canvas.Left="3" Canvas.Top="14" Fill="#7A4F00"/>
+                        <!-- Base band -->
+                        <Rectangle Width="24" Height="5" Canvas.Left="3" Canvas.Top="9" Fill="#F5B800"/>
+                        <!-- Left peak -->
+                        <Rectangle Width="5" Height="6" Canvas.Left="3" Canvas.Top="3" Fill="#FFD84A"/>
+                        <Rectangle Width="3" Height="3" Canvas.Left="3" Canvas.Top="0" Fill="#FFF3A3"/>
+                        <!-- Center peak -->
+                        <Rectangle Width="6" Height="8" Canvas.Left="12" Canvas.Top="1" Fill="#FFD84A"/>
+                        <Rectangle Width="4" Height="3" Canvas.Left="13" Canvas.Top="-1" Fill="#FFF3A3"/>
+                        <!-- Right peak -->
+                        <Rectangle Width="5" Height="6" Canvas.Left="22" Canvas.Top="3" Fill="#FFD84A"/>
+                        <Rectangle Width="3" Height="3" Canvas.Left="24" Canvas.Top="0" Fill="#FFF3A3"/>
+                        <!-- Inner band highlight -->
+                        <Rectangle Width="20" Height="2" Canvas.Left="5" Canvas.Top="10" Fill="#FFE680"/>
+                        <!-- Gems -->
+                        <Rectangle Width="3" Height="3" Canvas.Left="13.5" Canvas.Top="10" Fill="#EF4444"/>
+                        <Rectangle Width="2" Height="2" Canvas.Left="6.5" Canvas.Top="10.5" Fill="#A855F7"/>
+                        <Rectangle Width="2" Height="2" Canvas.Left="21.5" Canvas.Top="10.5" Fill="#38BDF8"/>
+                    </Canvas>
+
+                    <!-- Tiny Pixel Remote Control (pops out when toggling Zapret/bypass) -->
+                    <Canvas x:Name="RemoteProp"
+                            Width="16" Height="24"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Margin="0,24,-10,0"
+                            Opacity="0"
+                            IsHitTestVisible="False"
+                            RenderTransformOrigin="0.2,0.5">
+                        <Canvas.RenderTransform>
+                            <TransformGroup>
+                                <RotateTransform x:Name="RemoteRotate" Angle="0"/>
+                                <TranslateTransform x:Name="RemoteTranslate" X="0" Y="0"/>
+                            </TransformGroup>
+                        </Canvas.RenderTransform>
+                        <Rectangle Width="14" Height="22" Canvas.Left="1" Canvas.Top="1" Fill="#121218"/>
+                        <Rectangle Width="10" Height="18" Canvas.Left="3" Canvas.Top="3" Fill="#2A2B36"/>
+                        <!-- LED emitter -->
+                        <Rectangle x:Name="RemoteLed" Width="4" Height="3" Canvas.Left="6" Canvas.Top="0" Fill="#EF4444"/>
+                        <!-- Power button -->
+                        <Rectangle Width="4" Height="4" Canvas.Left="6" Canvas.Top="6" Fill="#A78BFA"/>
+                        <!-- Keypad pixels -->
+                        <Rectangle Width="2" Height="2" Canvas.Left="5" Canvas.Top="13" Fill="#71717A"/>
+                        <Rectangle Width="2" Height="2" Canvas.Left="9" Canvas.Top="13" Fill="#71717A"/>
+                        <Rectangle Width="2" Height="2" Canvas.Left="5" Canvas.Top="17" Fill="#71717A"/>
+                        <Rectangle Width="2" Height="2" Canvas.Left="9" Canvas.Top="17" Fill="#71717A"/>
+                    </Canvas>
+                </Grid>
+            </Grid>
+        </Canvas>
+
+        <!-- Dynamic Speech Bubble Chat (above dimmed backdrop & auto-positioned toward mascot) -->
+        <Canvas x:Name="BubbleCanvas"
+                Panel.ZIndex="30"
+                Visibility="Collapsed">
+            <!-- Tail Polygon pointing directly at mascot -->
+            <Polygon x:Name="BubbleTail"
+                     Fill="{DynamicResource MdSurfaceSolidBrush}"
+                     Stroke="{DynamicResource MdPrimaryBrush}"
+                     StrokeThickness="1.2"
+                     Panel.ZIndex="1"/>
+
+            <Border x:Name="BubbleCard"
+                    Width="296"
+                    MaxHeight="370"
+                    Background="{DynamicResource MdSurfaceSolidBrush}"
+                    BorderBrush="{DynamicResource MdPrimaryBrush}"
+                    BorderThickness="1.2"
+                    CornerRadius="18"
+                    Padding="12"
+                    Panel.ZIndex="2"
+                    RenderTransformOrigin="0.5,0.5">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="BubbleScale" ScaleX="1" ScaleY="1"/>
+                </Border.RenderTransform>
+
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Header -->
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Помощник" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border x:Name="ChatProBadge"
+                                    Visibility="Collapsed"
+                                    Background="#332700"
+                                    BorderBrush="#F5B800"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="5,1"
+                                    Margin="6,0,0,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="PRO" FontSize="9.5" FontWeight="Bold" Foreground="#FFD84A"/>
+                            </Border>
+                        </StackPanel>
+                        <Button Style="{StaticResource MdIconButton}"
+                                Width="26" Height="26"
+                                HorizontalAlignment="Right"
+                                ToolTip="Закрыть (Esc)"
+                                Click="CloseBubbleButton_Click">
+                            <Path Data="M5,5 L13,13 M13,5 L5,13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="18" Height="18"/>
+                        </Button>
+                    </Grid>
+
+                    <!-- Segmented Tabs: Чат | Быстрые команды -->
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource MdSurfaceContainerBrush}"
+                            CornerRadius="10"
+                            Padding="3"
+                            Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="TabChatBtn"
+                                    Grid.Column="0"
+                                    Content="Чат"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="6,5"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Click="TabChatButton_Click"/>
+                            <Button x:Name="TabCommandsBtn"
+                                    Grid.Column="1"
+                                    Content="Быстрые команды"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Padding="6,5"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    Click="TabCommandsButton_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Tab 0: Chat Messages + Related Chips -->
+                    <ScrollViewer x:Name="ChatScrollViewer"
+                                  Grid.Row="2"
+                                  MaxHeight="222"
+                                  VerticalScrollBarVisibility="Auto"
+                                  svc:SmoothScrollHelper.IsEnabled="True">
+                        <StackPanel x:Name="MessagesPanel" Margin="0,0,2,0"/>
+                    </ScrollViewer>
+
+                    <!-- Tab 1: Quick Commands -->
+                    <ScrollViewer x:Name="CommandsScrollViewer"
+                                  Grid.Row="2"
+                                  MaxHeight="236"
+                                  Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto"
+                                  svc:SmoothScrollHelper.IsEnabled="True">
+                        <StackPanel>
+                            <Button x:Name="CmdReliableBtn" Style="{StaticResource MdFilledButton}" Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,8" Click="QuickCmd_Click" Tag="reliable">
+                                <StackPanel>
+                                    <TextBlock Text="Надёжное подключение" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="Автоподбор рабочей стратегии и запуск" FontSize="10" Opacity="0.8" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CmdAllInOneBtn" Style="{StaticResource MdTonalButton}" Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,8" Click="QuickCmd_Click" Tag="all_in_one">
+                                <StackPanel>
+                                    <TextBlock Text="Всё в одном" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="TG WS Proxy + Zapret (обход DPI) разом" FontSize="10" Opacity="0.78" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CmdDeepCheckBtn" Style="{StaticResource MdTonalButton}" Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,8" Click="QuickCmd_Click" Tag="deep_check">
+                                <StackPanel>
+                                    <TextBlock Text="Глубокий анализ" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="Проверка всех профилей на 12 целях" FontSize="10" Opacity="0.78" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CmdRestartBtn" Style="{StaticResource MdTonalButton}" Margin="0,0,0,6" HorizontalContentAlignment="Left" Padding="12,8" Click="QuickCmd_Click" Tag="restart_core">
+                                <StackPanel>
+                                    <TextBlock Text="Перезапуск ядра" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="Чистый рестарт ouCore и сброс WinDivert" FontSize="10" Opacity="0.78" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CmdAccessCheckBtn" Style="{StaticResource MdOutlinedButton}" HorizontalContentAlignment="Left" Padding="12,8" Click="QuickCmd_Click" Tag="check_access">
+                                <StackPanel>
+                                    <TextBlock Text="Проверка доступа" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                    <TextBlock Text="Быстрый тест Discord, YouTube и Telegram" FontSize="10" Opacity="0.78" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Input Row (shown on Chat tab) -->
+                    <Grid x:Name="ChatInputRow" Grid.Row="3" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="QuestionTextBox"
+                                 Grid.Column="0"
+                                 Style="{StaticResource MdTextBox}"
+                                 Padding="10,7"
+                                 FontSize="12"
+                                 Margin="0,0,6,0"
+                                 KeyDown="QuestionTextBox_KeyDown"/>
+                        <Button Grid.Column="1"
+                                Style="{StaticResource MdFilledButton}"
+                                Content="→"
+                                MinWidth="36"
+                                MinHeight="32"
+                                Padding="10,4"
+                                FontSize="13"
+                                Click="SendQuestionButton_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Canvas>
+    </Grid>
+</UserControl>
