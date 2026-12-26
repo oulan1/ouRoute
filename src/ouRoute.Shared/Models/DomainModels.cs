@@ -253,7 +253,7 @@ public sealed class AppSettings
     public bool SortStrategiesByBest { get; set; }
     public bool TgWsProxyEnabled { get; set; }
     public bool TgWsProxyCompatMode { get; set; }
-    public int TgWsProxyPort { get; set; } = 1443;
+    public int TgWsProxyPort { get; set; } = 1444;
     public string TgWsProxySecret { get; set; } = string.Empty;
     public bool ShowMascot { get; set; } = true;
     public double MascotX { get; set; } = -1;

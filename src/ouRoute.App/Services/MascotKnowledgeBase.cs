@@ -53,8 +53,8 @@ public static class MascotKnowledgeBase
         new(
             Id: "telegram",
             Title: "TG WS Proxy (Telegram)",
-            Keywords: ["telegram", "телеграм", "тг", "tg", "ws", "1443", "порт", "ссылк", "усилен", "mtproto"],
-            Answer: "Вторая вкладка «TG Proxy» — это встроенный бесплатный нативный MTProto WebSocket-прокси (без Python и лишних .exe). Включи тумблер и нажми «Подключить в Telegram». Он работает независимо от DPI/VLESS или вместе с ними. Если порт 1443 занят другим прокси — закрой его или смени порт (например, 1444).",
+            Keywords: ["telegram", "телеграм", "тг", "tg", "ws", "1444", "порт", "ссылк", "усилен", "mtproto"],
+            Answer: "Вторая вкладка «TG Proxy» — это встроенный бесплатный нативный MTProto WebSocket-прокси (без Python и лишних .exe). Включи тумблер и нажми «Подключить в Telegram». Он работает независимо от DPI/VLESS или вместе с ними. Если порт 1444 занят другим прокси — закрой его или смени порт (например, 1445).",
             RelatedIds: ["tspu_dnr", "first_start", "errors_reset"]
         ),
         new(

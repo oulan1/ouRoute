@@ -172,7 +172,7 @@ public static class PerfConsoleHost
             {
                 string tgSecret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
                 _store.Settings.TgWsProxySecret = tgSecret;
-                int tgPort = _store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443;
+                int tgPort = _store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1444;
                 _tgWsProxy.StartAsync(tgPort, tgSecret, _store.Settings.TgWsProxyCompatMode).GetAwaiter().GetResult();
             }
 

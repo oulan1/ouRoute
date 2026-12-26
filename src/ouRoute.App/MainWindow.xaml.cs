@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private Icon? _baseTrayIcon;
     private Icon? _currentTrayIcon;
     private Forms.ToolStripMenuItem? _trayTgProxyItem;
-    private int _suggestedFreeTgPort = 1444;
+    private int _suggestedFreeTgPort = 1445;
     private bool _suppressHotkeyCombo;
     private List<DpiStrategy> _freeStrategies = [];
     private List<ProxyServerEntry> _proxies = [];
@@ -362,7 +362,7 @@ public partial class MainWindow : Window
         }
         if (_store.Settings.TgWsProxyPort is < 1 or > 65535)
         {
-            _store.Settings.TgWsProxyPort = 1443;
+            _store.Settings.TgWsProxyPort = 1444;
             _store.SaveSettings();
         }
         TgProxyPortBox.Text = _store.Settings.TgWsProxyPort.ToString();
@@ -2811,7 +2811,7 @@ public partial class MainWindow : Window
             {
                 int port = int.TryParse(TgProxyPortBox.Text?.Trim(), out int parsed) && parsed is >= 1 and <= 65535
                     ? parsed
-                    : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+                    : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1444);
 
                 string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
                 _store.Settings.TgWsProxyPort = port;
@@ -2846,7 +2846,7 @@ public partial class MainWindow : Window
     {
         if (!int.TryParse(TgProxyPortBox.Text?.Trim(), out int port) || port is < 1024 or > 65535)
         {
-            TgProxyPortBox.Text = (_store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443).ToString();
+            TgProxyPortBox.Text = (_store.Settings.TgWsProxyPort is >= 1024 and <= 65535 ? _store.Settings.TgWsProxyPort : 1444).ToString();
             _logger.Warn("TG Proxy: укажите порт от 1024 до 65535.");
             return;
         }
@@ -2883,7 +2883,7 @@ public partial class MainWindow : Window
     {
         int port = _tgWsProxy.IsRunning
             ? _tgWsProxy.Port
-            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1444);
         string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
         string url = _tgWsProxy.GetTgProxyUrl(port, secret);
         try
@@ -2902,7 +2902,7 @@ public partial class MainWindow : Window
 
         int port = _tgWsProxy.IsRunning
             ? _tgWsProxy.Port
-            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1443);
+            : (_store.Settings.TgWsProxyPort is >= 1 and <= 65535 ? _store.Settings.TgWsProxyPort : 1444);
 
         string secret = TgWsProxyService.EnsureOrCreateSecret(_store.Settings.TgWsProxySecret);
         if (!string.Equals(secret, _store.Settings.TgWsProxySecret, StringComparison.Ordinal))
@@ -3423,7 +3423,7 @@ public partial class MainWindow : Window
             System.Windows.Clipboard.SetText(SupportReportSanitizer.SanitizeLogText(sb.ToString()));
             SupportReportBtn.Content = "Отчёт скопирован";
             await Task.Delay(1600);
-            SupportReportBtn.Content = "Отчёт для поддержки (без секретов)";
+            SupportReportBtn.Content = "Отчёт для поддержки";
         }
         catch { }
     }

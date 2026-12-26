@@ -1,11 +1,11 @@
 # GEMINI.md — ouRoute Technical Reference (by ouForge)
 
-Dense navigation guide for future agent sessions. Current release: `v1.1.7`. Repo: `oulan1/ouRoute` (`main`).
+Dense navigation guide for future agent sessions. Current release: `v1.1.8`. Repo: `oulan1/ouRoute` (`main`).
 
 ## 1. Stack & Commands
 
 - **Stack:** C# 12 / `.NET 8.0` (`net8.0-windows`), native WPF + WinForms (`NotifyIcon`/dialogs), `win-x64`, self-contained single-file (`EnableCompressionInSingleFile=true`, `DebugType=none`). No Electron/WebView2.
-- **Version Source:** Single `Directory.Build.props` (`<Version>1.1.7</Version>`, `<Company>ouForge</Company>`). Installer reads version dynamically from assembly metadata.
+- **Version Source:** Single `Directory.Build.props` (`<Version>1.1.8</Version>`, `<Company>ouForge</Company>`). Installer reads version dynamically from assembly metadata.
 - **Packages (`ouRoute.Shared`):** `BouncyCastle.Cryptography 2.5.1` (`Ed25519`), `System.Security.Cryptography.ProtectedData 8.0.0` (`DPAPI`).
 - **Tests (`ouRoute.Tests`):** `xUnit 2.9.3`, `Microsoft.NET.Test.Sdk 17.12.0` (references only `ouRoute.Shared`).
 - **Admin:** `tools/ouRoute.Admin` (local-only, gitignored), framework-dependent (`--self-contained false`).
@@ -93,7 +93,7 @@ src/ouRoute.Installer/
 - **Local Persistence (`%AppData%\ouForge\ouRoute\data`):** `settings.json`, `analytics.json`, `subscription.dat` (DPAPI), `used_keys.dat` (DPAPI), `custom_*.txt` (never overwritten), `cache/*`, `runtime/*` (8.3 short paths).
 - **DPI Engine (`core/ouCore.exe`):** Hidden process, Job Object (`KILL_ON_JOB_CLOSE`), stops competing `zapret`/`winws*` first. `DpiWatchdogService` switches profiles after 3 consecutive probe failures; `DeepCheckService` compares against `PreviousDeepCheckErrors` to detect TSPU changes and alert mascot.
 - **Pro Proxy (`core/ouTunnel.exe` + `PacServerService`):** VLESS URI -> `stdin` JSON -> `127.0.0.1:<httpPort>` + `127.0.0.1:<pacPort>/proxy.pac` + `HKCU\...\Internet Settings` (restored on exit/reset).
-- **TG WS Proxy (`Services/TgWsProxy/`):** Free, independent of DPI/VLESS. `127.0.0.1:<TgWsProxyPort>` (default `1443`), `FindFreeLoopbackPort` UI auto-offer on conflict, `obfuscated2` + `AES-256-CTR`, pooled TLS WS + fronting `sprinthost.ru` + CF WS fallback (DoH `1.1.1.1`/`dns.google` + Anycast in compat mode). Link: `tg://proxy?server=127.0.0.1&port={port}&secret=dd{secret}`.
+- **TG WS Proxy (`Services/TgWsProxy/`):** Free, independent of DPI/VLESS. `127.0.0.1:<TgWsProxyPort>` (default `1444`), `FindFreeLoopbackPort` UI auto-offer on conflict, `obfuscated2` + `AES-256-CTR`, pooled TLS WS + fronting `sprinthost.ru` + CF WS fallback (DoH `1.1.1.1`/`dns.google` + Anycast in compat mode). Link: `tg://proxy?server=127.0.0.1&port={port}&secret=dd{secret}`.
 - **Sync, Auto-Update & Integrity:** `cdn.jsdelivr.net/gh/oulan1/ouRoute@main/data/` -> `raw.githubusercontent.com` -> cache -> embedded. Updates via `api.github.com/repos/oulan1/ouRoute/releases/latest` with `ReleaseNotes`, `SHA256SUMS.txt` verification, throttled progress (60 ms), and `--silent-update`.
 - **Tray & Hotkey:** Runtime-rendered `NotifyIcon` dot (gray off / green bypass / sky-blue TG Proxy / dual), dynamic menu (`Mode`, `Top-3`, `TG Proxy`), Win32 `RegisterHotKey` (`Ctrl+Alt+O` default).
 - **Export/Import & Support Report:** `ConfigTransferService` saves/loads non-secret settings + `custom_*.txt`. Support report button copies sanitized diagnostics (via `SupportReportSanitizer`) without `RID`, keys, UUIDs, or TG secrets.
@@ -102,7 +102,7 @@ src/ouRoute.Installer/
 
 ## 4. Key Customization Points
 
-- **Version (`1.1.7`):** Single line in `Directory.Build.props` (run `.\release.ps1 -Version X.Y.Z` to bump + build + verify).
+- **Version (`1.1.8`):** Single line in `Directory.Build.props` (run `.\release.ps1 -Version X.Y.Z` to bump + build + verify).
 - **Branding / Links:** `Directory.Build.props` (`Company`), `ouRoute.App.csproj` (`Product`), `MainWindow.xaml` (titlebar), `GitHubSyncService.cs` (repo URLs), `MainWindow.xaml.cs` (`t.me/oulan1`, `releases/latest`).
 - **Icons & Mascot:** `assets/*.{svg,ico}`, `assets/mascot.png` (`Assets/mascot.png`, `2x` `72x90` `NearestNeighbor`).
 - **Themes & Window Corners:** `src/ouRoute.App/Styles/Md3Resources.xaml`, `src/ouRoute.App/Services/ThemeService.cs` (6 palettes, Mica, `DWMWA_WINDOW_CORNER_PREFERENCE`).

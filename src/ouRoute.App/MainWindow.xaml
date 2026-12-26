@@ -454,7 +454,7 @@
                                             <TextBlock x:Name="TgProxyStatusTitle" Text="Отключён" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                         </StackPanel>
                                         <TextBlock x:Name="TgProxyStatusSub" Text="Включите, чтобы проксировать трафик Telegram через WebSocket" FontSize="11.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                                        <Button x:Name="TgProxyAutoPortBtn" Style="{StaticResource MdTonalButton}" Content="Запустить на 1444" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" MinHeight="28" FontSize="11" Click="TgProxyAutoPortButton_Click"/>
+                                        <Button x:Name="TgProxyAutoPortBtn" Style="{StaticResource MdTonalButton}" Content="Запустить на 1445" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" MinHeight="28" FontSize="11" Click="TgProxyAutoPortButton_Click"/>
                                     </StackPanel>
                                     <CheckBox x:Name="TgProxySwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="TgProxySwitch_Click"/>
                                 </Grid>
@@ -470,12 +470,12 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="TgProxyPortBox" Grid.Column="0" Style="{StaticResource MdTextBox}" Text="1443" FontFamily="Cascadia Mono, Consolas" MaxLength="5" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TgProxyPortBox" Grid.Column="0" Style="{StaticResource MdTextBox}" Text="1444" FontFamily="Cascadia Mono, Consolas" MaxLength="5" Margin="0,0,8,0"/>
                                     <Button x:Name="ApplyTgPortBtn" Grid.Column="1" Style="{StaticResource MdTonalButton}" Content="Применить" Click="ApplyTgPortButton_Click"/>
                                 </Grid>
 
                                 <TextBlock Text="Параметры MTProto (DD-секрет)" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}"/>
-                                <TextBlock x:Name="TgProxyEndpointText" Text="127.0.0.1:1443" Style="{StaticResource MdMonoDigits}" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,2"/>
+                                <TextBlock x:Name="TgProxyEndpointText" Text="127.0.0.1:1444" Style="{StaticResource MdMonoDigits}" FontSize="12.5" FontWeight="SemiBold" Margin="0,4,0,2"/>
                                 <TextBlock x:Name="TgProxySecretText" Text="dd..." Style="{StaticResource MdMonoDigits}" FontSize="11" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
@@ -740,7 +740,7 @@
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
                                         <TextBlock Text="Глобальный хоткей" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
                                         <TextBlock Text="Включает и выключает обход поверх игр и браузера" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        <ComboBox x:Name="HotkeyPresetCombo" Margin="0,6,0,0" HorizontalAlignment="Left" Width="128" FontSize="11.5" SelectionChanged="HotkeyPresetCombo_SelectionChanged"/>
+                                        <ComboBox x:Name="HotkeyPresetCombo" Style="{StaticResource MdComboBox}" Margin="0,6,0,0" HorizontalAlignment="Left" Width="134" FontSize="11.5" SelectionChanged="HotkeyPresetCombo_SelectionChanged"/>
                                     </StackPanel>
                                     <CheckBox x:Name="GlobalHotkeySwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="GlobalHotkeySwitch_Click"/>
                                 </Grid>
@@ -766,7 +766,7 @@
                                     <Button x:Name="ImportConfigBtn" Grid.Column="1" Style="{StaticResource MdOutlinedButton}" Content="Импорт настроек" Margin="4,0,0,0" Padding="10,6" FontSize="11.5" Click="ImportConfigButton_Click"/>
                                 </Grid>
 
-                                <Button x:Name="SupportReportBtn" Style="{StaticResource MdOutlinedButton}" Content="Отчёт для поддержки (без секретов)" Margin="0,0,0,14" Padding="10,6" FontSize="11.5" Click="SupportReportButton_Click"/>
+                                <Button x:Name="SupportReportBtn" Style="{StaticResource MdOutlinedButton}" Content="Отчёт для поддержки" Margin="0,0,0,14" Padding="10,6" FontSize="11.5" Click="SupportReportButton_Click"/>
 
                                 <StackPanel>
                                     <TextBlock Text="Тема и палитра Material You" FontSize="13" FontWeight="Medium" Margin="0,0,0,6"/>

@@ -54,7 +54,7 @@ public sealed class PortableConfigBundle
     public string GlobalHotkeyGesture { get; set; } = "Ctrl+Alt+O";
 
     [JsonPropertyName("tgWsProxyPort")]
-    public int TgWsProxyPort { get; set; } = 1443;
+    public int TgWsProxyPort { get; set; } = 1444;
 
     [JsonPropertyName("tgWsProxyCompatMode")]
     public bool TgWsProxyCompatMode { get; set; }
