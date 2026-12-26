@@ -76,6 +76,8 @@ public sealed class DeepCheckService
                     CheckedAtUtc = DateTimeOffset.UtcNow
                 };
                 results[strat.Id] = res;
+                if (_store.Settings.DeepCheckResults.TryGetValue(strat.Id, out var prevRes))
+                    _store.Settings.PreviousDeepCheckErrors[strat.Id] = prevRes.Errors;
                 _store.Settings.DeepCheckResults[strat.Id] = res;
                 _store.SaveSettings();
 

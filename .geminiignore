@@ -1,0 +1,35 @@
+# Secrets & local owner tools
+secrets/
+tools/
+*Admin*
+*.key
+issued_keys.log
+*.plain.json
+
+# Build & IDE artifacts
+bin/
+obj/
+publish/
+artifacts/
+payload.zip
+.vs/
+.vscode/
+*.log
+*.tmp
+*.user
+*.suo
+desktop.ini
+Thumbs.db
+
+# Heavy binaries & media assets
+core-assets/*.exe
+core-assets/*.dll
+core-assets/*.sys
+core-assets/*.bin
+assets/*.ico
+assets/*.png
+
+# Large data / encrypted vaults
+data/ipset.txt
+data/strategies.json
+data/*.enc

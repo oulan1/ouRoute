@@ -406,9 +406,10 @@ public static class SetupOperations
 
         using var key = Registry.CurrentUser.CreateSubKey(UninstallRegKey, writable: true);
         if (key is null) return;
+        string displayVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.7";
         key.SetValue("DisplayName", "ouRoute", RegistryValueKind.String);
         key.SetValue("Publisher", "ouForge", RegistryValueKind.String);
-        key.SetValue("DisplayVersion", "1.1.6", RegistryValueKind.String);
+        key.SetValue("DisplayVersion", displayVersion, RegistryValueKind.String);
         key.SetValue("DisplayIcon", $"\"{Path.Combine(installDir, "ouRoute.exe")}\",0", RegistryValueKind.String);
         key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
         key.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall", RegistryValueKind.String);

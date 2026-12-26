@@ -9,7 +9,7 @@ using ouRoute.Shared.Services;
 
 namespace ouRoute.App.Services;
 
-public sealed record ReleaseUpdateInfo(string TagVersion, string DownloadUrl, string ReleaseNotes);
+public sealed record ReleaseUpdateInfo(string TagVersion, string DownloadUrl, string ReleaseNotes, string? Sha256Url = null);
 
 /// <summary>
 /// Syncs public lists, strategies, and encrypted Pro vaults from oulan1/ouRoute
@@ -123,6 +123,7 @@ public sealed class GitHubSyncService
                 return null;
 
             string? downloadUrl = null;
+            string? sha256Url = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var asset in assets.EnumerateArray())
@@ -130,10 +131,9 @@ public sealed class GitHubSyncService
                     string? name = asset.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
                     string? url = asset.TryGetProperty("browser_download_url", out var uEl) ? uEl.GetString() : null;
                     if (string.Equals(name, "ouRoute-Setup.exe", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(url))
-                    {
                         downloadUrl = url;
-                        break;
-                    }
+                    else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(url))
+                        sha256Url = url;
                 }
             }
 
@@ -141,7 +141,7 @@ public sealed class GitHubSyncService
                 return null;
 
             string notes = root.TryGetProperty("body", out var bodyEl) ? bodyEl.GetString() ?? string.Empty : string.Empty;
-            return new ReleaseUpdateInfo(tag, downloadUrl, notes);
+            return new ReleaseUpdateInfo(tag, downloadUrl, notes, sha256Url);
         }
         catch
         {
@@ -183,6 +183,37 @@ public sealed class GitHubSyncService
 
         progress?.Report(1.0);
         return tempPath;
+    }
+
+    public async Task<bool> VerifySha256IfAvailableAsync(string filePath, string? sha256Url, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sha256Url))
+            return true;
+
+        try
+        {
+            string sumsText = await _http.GetStringAsync(sha256Url, ct);
+            string? expected = SupportReportSanitizer.ExtractSha256ForFile(sumsText, "ouRoute-Setup.exe");
+            if (string.IsNullOrWhiteSpace(expected))
+                return true;
+
+            await using var fs = File.OpenRead(filePath);
+            byte[] digest = await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct);
+            string actual = Convert.ToHexString(digest).ToLowerInvariant();
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.Error($"SHA-256 не совпал: ожидалось {expected[..12]}..., получено {actual[..12]}...");
+                try { File.Delete(filePath); } catch { }
+                return false;
+            }
+            _logger.Info($"SHA-256 установщика подтверждён ({actual[..12]}...).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warn($"Не удалось загрузить SHA256SUMS.txt для сверки ({ex.Message}) — продолжаем установку.");
+            return true;
+        }
     }
 
     public static void LaunchSilentUpdate(string setupExePath, string installDirectory)

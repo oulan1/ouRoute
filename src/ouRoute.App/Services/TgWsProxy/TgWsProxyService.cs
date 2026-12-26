@@ -804,6 +804,23 @@ public sealed class TgWsProxyService : IDisposable
         return true;
     }
 
+    public static int FindFreeLoopbackPort(int preferredPort, int maxTries = 25)
+    {
+        int start = preferredPort is >= 1024 and <= 65500 ? preferredPort + 1 : 1444;
+        for (int p = start; p < Math.Min(65535, start + maxTries); p++)
+        {
+            try
+            {
+                using var probe = new TcpListener(IPAddress.Loopback, p);
+                probe.Start();
+                probe.Stop();
+                return p;
+            }
+            catch { }
+        }
+        return preferredPort + 1;
+    }
+
     public static string EnsureOrCreateSecret(string? existing)
     {
         if (!string.IsNullOrWhiteSpace(existing) && existing.Trim().Length == 32)

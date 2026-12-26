@@ -38,12 +38,19 @@ public partial class MainWindow : Window
     private readonly GitHubSyncService _syncService;
     private readonly DeepCheckService _deepCheckService;
     private readonly AnalyticsService _analytics;
+    private readonly DpiWatchdogService _watchdog;
+    private readonly GlobalHotkeyService _hotkey;
     private readonly DispatcherTimer _tickTimer;
     private readonly bool _startedFromAutostart;
     private readonly HashSet<string> _failedProxyIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _watchdogTriedIds = new(StringComparer.OrdinalIgnoreCase);
 
     private Forms.NotifyIcon? _trayIcon;
+    private Icon? _baseTrayIcon;
+    private Icon? _currentTrayIcon;
     private Forms.ToolStripMenuItem? _trayTgProxyItem;
+    private int _suggestedFreeTgPort = 1444;
+    private bool _suppressHotkeyCombo;
     private List<DpiStrategy> _freeStrategies = [];
     private List<ProxyServerEntry> _proxies = [];
     private ProxyServerEntry? _activeProxy;
@@ -87,6 +94,17 @@ public partial class MainWindow : Window
         _syncService = new GitHubSyncService(_logger, _store);
         _deepCheckService = new DeepCheckService(_logger, _engine, _store);
         _analytics = new AnalyticsService(_store);
+        _watchdog = new DpiWatchdogService(_logger);
+        _watchdog.FallbackRequested += () => Dispatcher.BeginInvoke(() => _ = HandleWatchdogFallbackAsync());
+        _hotkey = new GlobalHotkeyService();
+        _hotkey.Pressed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isBusyConnecting)
+            {
+                if (_isConnected) _ = DisconnectAsync();
+                else _ = ConnectAsync();
+            }
+        });
 
         InitializeComponent();
 
@@ -115,7 +133,12 @@ public partial class MainWindow : Window
         if (!_store.Settings.PerformanceModeEnabled)
             _tickTimer.Start();
 
-        SourceInitialized += (_, _) => ThemeService.ApplyTheme(_store.Settings.Theme, this, _store.Settings.Palette);
+        SourceInitialized += (_, _) =>
+        {
+            ThemeService.ApplyTheme(_store.Settings.Theme, this, _store.Settings.Palette);
+            _hotkey.Attach(this);
+            _hotkey.Apply(_store.Settings.GlobalHotkeyEnabled, _store.Settings.GlobalHotkeyGesture);
+        };
         Loaded += MainWindow_Loaded;
 
         InitializeTrayIcon();
@@ -149,33 +172,163 @@ public partial class MainWindow : Window
         {
             var resUri = new Uri("pack://application:,,,/Assets/ouRoute.ico", UriKind.Absolute);
             using var stream = System.Windows.Application.GetResourceStream(resUri)?.Stream;
-            Icon? icon = stream is not null ? new Icon(stream) : SystemIcons.Shield;
+            _baseTrayIcon = stream is not null ? new Icon(stream) : SystemIcons.Shield;
 
             var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("Открыть ouRoute", null, (_, _) => Dispatcher.Invoke(RestoreFromTrayOrActivate));
-            _trayTgProxyItem = new Forms.ToolStripMenuItem("TG Proxy: Выкл");
-            _trayTgProxyItem.Click += (_, _) => Dispatcher.Invoke(() => _ = ToggleTgProxyFromTrayAsync());
-            menu.Items.Add(_trayTgProxyItem);
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("Остановить и выйти", null, (_, _) => Dispatcher.Invoke(() =>
-            {
-                _ = DisconnectAsync();
-                _tgWsProxy.Stop();
-                _isClosingConfirmed = true;
-                Close();
-            }));
+            menu.Opening += (_, _) => RebuildTrayContextMenu(menu);
 
             _trayIcon = new Forms.NotifyIcon
             {
-                Icon = icon,
+                Icon = _baseTrayIcon,
                 Text = "ouRoute — by ouForge",
                 Visible = true,
                 ContextMenuStrip = menu
             };
             _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreFromTrayOrActivate);
+            UpdateTrayStatusIcon();
         }
         catch { }
     }
+
+    private void RebuildTrayContextMenu(Forms.ContextMenuStrip menu)
+    {
+        menu.Items.Clear();
+        menu.Items.Add("Открыть ouRoute", null, (_, _) => Dispatcher.Invoke(RestoreFromTrayOrActivate));
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var modeMenu = new Forms.ToolStripMenuItem($"Режим: {_store.Settings.Mode}");
+        foreach (ConnectionMode m in new[] { ConnectionMode.Dpi, ConnectionMode.Proxy, ConnectionMode.Smart })
+        {
+            bool locked = m != ConnectionMode.Dpi && !_subscription.State.HasProAccess;
+            var item = new Forms.ToolStripMenuItem(locked ? $"{m} (Pro)" : m.ToString())
+            {
+                Checked = _store.Settings.Mode == m,
+                Enabled = !locked
+            };
+            var captured = m;
+            item.Click += (_, _) => Dispatcher.Invoke(() =>
+            {
+                _store.Settings.Mode = captured;
+                _store.SaveSettings();
+                UpdateModeButtons();
+                UpdateHomeModeLayout();
+                RebuildStrategiesList();
+            });
+            modeMenu.DropDownItems.Add(item);
+        }
+        menu.Items.Add(modeMenu);
+
+        var topProfiles = GetAllAvailableStrategies()
+            .Where(s => _store.Settings.DeepCheckResults.ContainsKey(s.Id))
+            .OrderBy(s => _store.Settings.DeepCheckResults[s.Id].Errors)
+            .ThenBy(s => _store.Settings.DeepCheckResults[s.Id].AverageLatencyMs == 0 ? int.MaxValue : _store.Settings.DeepCheckResults[s.Id].AverageLatencyMs)
+            .Take(3)
+            .ToList();
+        if (topProfiles.Count > 0)
+        {
+            var topMenu = new Forms.ToolStripMenuItem("Топ профили");
+            foreach (var strat in topProfiles)
+            {
+                var dr = _store.Settings.DeepCheckResults[strat.Id];
+                var item = new Forms.ToolStripMenuItem($"{strat.Name} ({dr.Errors} ош.)")
+                {
+                    Checked = string.Equals(_store.Settings.SelectedStrategyId, strat.Id, StringComparison.OrdinalIgnoreCase)
+                };
+                var capturedStrat = strat;
+                item.Click += (_, _) => Dispatcher.Invoke(async () =>
+                {
+                    _store.Settings.SelectedStrategyId = capturedStrat.Id;
+                    _store.SaveSettings();
+                    RebuildStrategiesList();
+                    if (_isConnected)
+                    {
+                        await DisconnectAsync();
+                        await ConnectAsync();
+                    }
+                });
+                topMenu.DropDownItems.Add(item);
+            }
+            menu.Items.Add(topMenu);
+        }
+
+        _trayTgProxyItem = new Forms.ToolStripMenuItem(
+            _tgWsProxy.IsRunning ? $"TG Proxy: Вкл (:{_tgWsProxy.Port})" : "TG Proxy: Выкл");
+        _trayTgProxyItem.Click += (_, _) => Dispatcher.Invoke(() => _ = ToggleTgProxyFromTrayAsync());
+        menu.Items.Add(_trayTgProxyItem);
+
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        var toggleItem = new Forms.ToolStripMenuItem(_isConnected ? "Остановить обход" : "Подключить обход");
+        toggleItem.Click += (_, _) => Dispatcher.Invoke(async () =>
+        {
+            if (_isConnected) await DisconnectAsync();
+            else await ConnectAsync();
+        });
+        menu.Items.Add(toggleItem);
+
+        menu.Items.Add("Остановить и выйти", null, (_, _) => Dispatcher.Invoke(() =>
+        {
+            _ = DisconnectAsync();
+            _tgWsProxy.Stop();
+            _isClosingConfirmed = true;
+            Close();
+        }));
+    }
+
+    private void UpdateTrayStatusIcon()
+    {
+        if (_trayIcon is null || _baseTrayIcon is null) return;
+        try
+        {
+            using var bmp = new Bitmap(32, 32);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.DrawIcon(_baseTrayIcon, new System.Drawing.Rectangle(0, 0, 32, 32));
+
+                System.Drawing.Color dotColor = (_isConnected, _tgWsProxy.IsRunning) switch
+                {
+                    (true, true) => System.Drawing.Color.FromArgb(0x22, 0xC5, 0x5E),
+                    (true, false) => System.Drawing.Color.FromArgb(0x22, 0xC5, 0x5E),
+                    (false, true) => System.Drawing.Color.FromArgb(0x38, 0xBD, 0xF8),
+                    _ => System.Drawing.Color.FromArgb(0x94, 0xA3, 0xB8)
+                };
+
+                using var borderBrush = new SolidBrush(System.Drawing.Color.FromArgb(0x10, 0x10, 0x14));
+                using var fillBrush = new SolidBrush(dotColor);
+                g.FillEllipse(borderBrush, 18, 18, 13, 13);
+                g.FillEllipse(fillBrush, 20, 20, 9, 9);
+
+                if (_isConnected && _tgWsProxy.IsRunning)
+                {
+                    using var tgBrush = new SolidBrush(System.Drawing.Color.FromArgb(0x38, 0xBD, 0xF8));
+                    g.FillEllipse(borderBrush, 0, 18, 12, 12);
+                    g.FillEllipse(tgBrush, 2, 20, 8, 8);
+                }
+            }
+
+            IntPtr hIcon = bmp.GetHicon();
+            var nextIcon = (Icon)System.Drawing.Icon.FromHandle(hIcon).Clone();
+            DestroyIcon(hIcon);
+
+            var old = _currentTrayIcon;
+            _currentTrayIcon = nextIcon;
+            _trayIcon.Icon = nextIcon;
+            old?.Dispose();
+
+            string stateText = (_isConnected, _tgWsProxy.IsRunning) switch
+            {
+                (true, true) => $"ouRoute — {_store.Settings.Mode} + TG Proxy",
+                (true, false) => $"ouRoute — {_store.Settings.Mode} активен",
+                (false, true) => $"ouRoute — TG Proxy (:{_tgWsProxy.Port})",
+                _ => "ouRoute — отключён"
+            };
+            _trayIcon.Text = stateText.Length > 63 ? stateText[..63] : stateText;
+        }
+        catch { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
 
     private void LoadInitialUiState()
     {
@@ -188,6 +341,14 @@ public partial class MainWindow : Window
         ProxyAllSwitch.IsChecked = _store.Settings.ProxyAllBrowserTraffic;
         StartMinimizedSwitch.IsChecked = _store.Settings.StartMinimizedToTray;
         ShowMascotSwitch.IsChecked = _store.Settings.ShowMascot;
+        DpiWatchdogSwitch.IsChecked = _store.Settings.DpiWatchdogEnabled;
+        GlobalHotkeySwitch.IsChecked = _store.Settings.GlobalHotkeyEnabled;
+        _suppressHotkeyCombo = true;
+        HotkeyPresetCombo.ItemsSource = GlobalHotkeyService.Presets;
+        HotkeyPresetCombo.SelectedItem = GlobalHotkeyService.Presets.Contains(_store.Settings.GlobalHotkeyGesture)
+            ? _store.Settings.GlobalHotkeyGesture
+            : GlobalHotkeyService.Presets[0];
+        _suppressHotkeyCombo = false;
         ShowTrafficSwitch.IsChecked = _store.Settings.ShowTrafficAnalytics;
         PerformanceModeSwitch.IsChecked = _store.Settings.PerformanceModeEnabled;
         EnableLogSwitch.IsChecked = _store.Settings.EnableDiagnosticsLog;
@@ -306,6 +467,8 @@ public partial class MainWindow : Window
             _tgWsProxy.Stop();
             _store.SaveSettings();
             _tickTimer.Stop();
+            _watchdog.Stop();
+            _hotkey.Dispose();
             _trayIcon?.Dispose();
             ((App)System.Windows.Application.Current).HandoverToPerfHost();
             return;
@@ -355,6 +518,9 @@ public partial class MainWindow : Window
                 _ => "Активно"
             };
             UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
+            UpdateTrayStatusIcon();
+            if (_store.Settings.DpiWatchdogEnabled && !_store.Settings.PerformanceModeEnabled && _store.Settings.Mode is ConnectionMode.Dpi or ConnectionMode.Smart)
+                _watchdog.Start();
             TriggerMascotRemotePress(activating: true);
             if (_subscription.State.HasProAccess)
                 MascotOverlayControl.TriggerRoyalCelebrate();
@@ -400,12 +566,14 @@ public partial class MainWindow : Window
     private Task DisconnectAsync(bool unexpected = false)
     {
         _engine.Stop();
+        _watchdog.Stop();
         _pacServer.StopAndRestorePac();
         _tunnelService.Stop();
         _activeProxy = null;
         _analytics.EndSession();
 
         _isConnected = false;
+        UpdateTrayStatusIcon();
         if (!unexpected)
         {
             _store.Settings.WasBypassActiveBeforeShutdown = false;
@@ -967,6 +1135,9 @@ public partial class MainWindow : Window
                 ? $"{strategy.Name} + {next.Name}"
                 : $"{next.Name} ({next.PrimaryProtocolLabel})";
             UpdateHeroVisualState("Активно", subLabel, active: true, busy: false);
+            UpdateTrayStatusIcon();
+            if (_store.Settings.DpiWatchdogEnabled && !_store.Settings.PerformanceModeEnabled && _store.Settings.Mode is ConnectionMode.Dpi or ConnectionMode.Smart)
+                _watchdog.Start();
             TriggerMascotRemotePress(activating: true);
             if (_subscription.State.HasProAccess)
                 MascotOverlayControl.TriggerRoyalCelebrate();
@@ -1591,6 +1762,7 @@ public partial class MainWindow : Window
             _checkingStrategyId = null;
             DeepCheckStatusText.Text = $"Проверка завершена ({strats.Count} профилей)";
             RebuildStrategiesList();
+            NotifyIfTspuChanged(strats);
         }
         catch (OperationCanceledException)
         {
@@ -1623,6 +1795,10 @@ public partial class MainWindow : Window
 
     private async Task SyncAllFromGitHubAsync(bool silent)
     {
+        int prevFree = _freeStrategies.Count;
+        int prevPro = _subscription.DecryptedProStrategies.Count;
+        int prevServers = _proxies.Count;
+
         var (_, netUtc) = await _syncService.SyncAllAsync();
         Dispatcher.Invoke(() =>
         {
@@ -1638,6 +1814,23 @@ public partial class MainWindow : Window
             UpdateModeButtons();
             UpdateHomeModeLayout();
             RefreshListsFooter();
+
+            if (silent && prevFree > 0)
+            {
+                int newFree = _freeStrategies.Count - prevFree;
+                int newPro = _subscription.DecryptedProStrategies.Count - prevPro;
+                int newSrv = _proxies.Count - prevServers;
+                if (newFree > 0 || newPro > 0 || newSrv > 0)
+                {
+                    var parts = new List<string>();
+                    if (newFree > 0) parts.Add($"профилей: +{newFree}");
+                    if (newPro > 0) parts.Add($"Pro-профилей: +{newPro}");
+                    if (newSrv > 0) parts.Add($"VLESS-серверов: +{newSrv}");
+                    MascotOverlayControl.NotifyMessage(
+                        $"Приехало обновление с GitHub ({string.Join(", ", parts)})! Загляни в список профилей.",
+                        [MascotKnowledgeBase.GetById("strategies")!, MascotKnowledgeBase.GetById("deep_check")!]);
+                }
+            }
         });
         if (!silent)
             _logger.Info("Списки и конфигурации обновлены вручную.");
@@ -1682,6 +1875,15 @@ public partial class MainWindow : Window
         UpdateModalSub.Text = "Загрузка установочного пакета с GitHub...";
         UpdateModalHint.Text = "Пожалуйста, не закрывайте программу.";
         UpdateModalPercentText.Text = "0%";
+        if (!string.IsNullOrWhiteSpace(_pendingUpdate.ReleaseNotes))
+        {
+            UpdateModalNotesText.Text = _pendingUpdate.ReleaseNotes.Trim();
+            UpdateModalNotesCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateModalNotesCard.Visibility = Visibility.Collapsed;
+        }
         UpdateModalProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
         UpdateModalProgressBar.IsIndeterminate = false;
         UpdateModalProgressBar.Value = 0;
@@ -1702,6 +1904,12 @@ public partial class MainWindow : Window
             });
 
             string setupPath = await _syncService.DownloadInstallerToTempAsync(_pendingUpdate.DownloadUrl, progress);
+
+            UpdateModalSub.Text = "Проверка целостности файла (SHA-256)...";
+            UpdateModalProgressBar.IsIndeterminate = true;
+            bool hashOk = await _syncService.VerifySha256IfAvailableAsync(setupPath, _pendingUpdate.Sha256Url);
+            if (!hashOk)
+                throw new InvalidOperationException("Контрольная сумма SHA-256 не совпала (загрузка повреждена). Попробуйте ещё раз.");
 
             UpdateModalPercentText.Text = "100%";
             UpdateModalProgressBar.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null);
@@ -1768,15 +1976,36 @@ public partial class MainWindow : Window
 
             case SubscriptionStatus.Active:
                 var nowUtc = DateTimeOffset.UtcNow;
+                var rem = sub.GetRemainingTime(nowUtc);
                 SubTitleText.Text = "Pro активен";
                 SubCountdownText.Text = $"Осталось: {sub.FormatRemainingCountdown(nowUtc)}";
                 SubCountdownBadge.Visibility = Visibility.Visible;
                 SubDetailText.Text = $"Действует до {sub.ExpiresAtUtc?.LocalDateTime:dd.MM.yyyy HH:mm}";
                 SubBuyBtn.Visibility = Visibility.Collapsed;
                 SubActivateBtn.Visibility = Visibility.Visible;
+
+                if (rem > TimeSpan.Zero && rem <= TimeSpan.FromHours(48))
+                {
+                    SubExpiryWarningText.Text = $"Подписка закончится менее чем через {Math.Max(1, (int)Math.Ceiling(rem.TotalHours))} ч.";
+                    SubExpiryWarningText.Visibility = Visibility.Visible;
+                    string todayKey = nowUtc.ToString("yyyy-MM-dd");
+                    if (!string.Equals(_store.Settings.LastProExpiryNoticeDay, todayKey, StringComparison.Ordinal))
+                    {
+                        _store.Settings.LastProExpiryNoticeDay = todayKey;
+                        _store.SaveSettings();
+                        MascotOverlayControl?.NotifyMessage(
+                            $"Напоминаю: подписка ouRoute Pro закончится через {sub.FormatRemainingCountdown(nowUtc)}. Продлить можно в «Настройках»!",
+                            [MascotKnowledgeBase.GetById("pro")!, MascotKnowledgeBase.GetById("modes")!]);
+                    }
+                }
+                else
+                {
+                    SubExpiryWarningText.Visibility = Visibility.Collapsed;
+                }
                 break;
 
             default:
+                SubExpiryWarningText.Visibility = Visibility.Collapsed;
                 SubTitleText.Text = sub.Status == SubscriptionStatus.Expired ? "Подписка ouRoute Pro истекла" : "Подписка ouRoute Pro";
                 SubCountdownBadge.Visibility = Visibility.Collapsed;
                 SubDetailText.Text = "Точечные прокси, режим Smart и эксклюзивные Pro-стратегии";
@@ -2009,9 +2238,15 @@ public partial class MainWindow : Window
         _store.Settings.ProxyAllBrowserTraffic = ProxyAllSwitch.IsChecked == true;
         _store.Settings.StartMinimizedToTray = StartMinimizedSwitch.IsChecked == true;
         _store.Settings.ShowMascot = ShowMascotSwitch.IsChecked == true;
+        _store.Settings.DpiWatchdogEnabled = DpiWatchdogSwitch.IsChecked == true;
         _store.Settings.ShowTrafficAnalytics = ShowTrafficSwitch.IsChecked == true;
         _store.Settings.EnableDiagnosticsLog = EnableLogSwitch.IsChecked == true;
         _store.SaveSettings();
+
+        if (_isConnected && _store.Settings.DpiWatchdogEnabled && !_store.Settings.PerformanceModeEnabled && _store.Settings.Mode is ConnectionMode.Dpi or ConnectionMode.Smart)
+            _watchdog.Start();
+        else
+            _watchdog.Stop();
 
         MascotOverlayControl.SetEnabled(_store.Settings.ShowMascot);
 
@@ -2691,19 +2926,34 @@ public partial class MainWindow : Window
             TgProxyStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
             TgProxyStatusTitle.Text = "Ошибка запуска";
             TgProxyStatusSub.Text = _tgWsProxy.LastError;
+            if (_tgWsProxy.LastError.Contains("уже занят", StringComparison.OrdinalIgnoreCase))
+            {
+                _suggestedFreeTgPort = TgWsProxyService.FindFreeLoopbackPort(port);
+                TgProxyAutoPortBtn.Content = $"Запустить на {_suggestedFreeTgPort}";
+                TgProxyAutoPortBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TgProxyAutoPortBtn.Visibility = Visibility.Collapsed;
+            }
         }
         else
         {
             TgProxyStatusDot.Fill = (Brush)FindResource("MdMutedBrush");
             TgProxyStatusTitle.Text = "Отключён";
             TgProxyStatusSub.Text = "Бесплатный нативный MTProto WebSocket-прокси без сторонних процессов";
+            TgProxyAutoPortBtn.Visibility = Visibility.Collapsed;
         }
+
+        if (_tgWsProxy.IsRunning)
+            TgProxyAutoPortBtn.Visibility = Visibility.Collapsed;
 
         TgProxyEndpointText.Text = $"127.0.0.1:{port}";
         TgProxySecretText.Text = $"dd{secret}";
 
         if (_trayTgProxyItem is not null)
             _trayTgProxyItem.Text = _tgWsProxy.IsRunning ? $"TG Proxy: Вкл (:{port})" : "TG Proxy: Выкл";
+        UpdateTrayStatusIcon();
     }
 
     #endregion
@@ -2836,8 +3086,12 @@ public partial class MainWindow : Window
             NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
             _recoveryDebounceCts?.Cancel();
             MascotOverlayControl.StopAllTimersAndAnimations();
+            _watchdog.Dispose();
+            _hotkey.Dispose();
             _tickTimer.Stop();
             _trayIcon?.Dispose();
+            _currentTrayIcon?.Dispose();
+            _baseTrayIcon?.Dispose();
             ((App)System.Windows.Application.Current).EmergencyCleanup();
             return;
         }
@@ -3060,6 +3314,171 @@ public partial class MainWindow : Window
             ? $"• TG WS Proxy: работает (127.0.0.1:{_tgWsProxy.Port})"
             : "• TG WS Proxy: выключен";
         return "Проверка доступа:\n" + string.Join("\n", lines) + "\n" + tgLine;
+    }
+
+    #endregion
+
+    #region v1.1.7 Helpers: Watchdog, Hotkey, Export/Import, Support Report, TSPU Detector, Auto-Port
+
+    private void OpenGitHubReleases_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo("https://github.com/oulan1/ouRoute/releases/latest") { UseShellExecute = true }); } catch { }
+    }
+
+    private void OpenSupportTelegram_Click(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo("https://t.me/oulan1") { UseShellExecute = true }); } catch { }
+    }
+
+    private async void TgProxyAutoPortButton_Click(object sender, RoutedEventArgs e)
+    {
+        TgProxyPortBox.Text = _suggestedFreeTgPort.ToString();
+        _store.Settings.TgWsProxyPort = _suggestedFreeTgPort;
+        _store.SaveSettings();
+        await SetTgProxyRunningAsync(true);
+    }
+
+    private void GlobalHotkeySwitch_Click(object sender, RoutedEventArgs e)
+    {
+        _store.Settings.GlobalHotkeyEnabled = GlobalHotkeySwitch.IsChecked == true;
+        _store.SaveSettings();
+        if (!_hotkey.Apply(_store.Settings.GlobalHotkeyEnabled, _store.Settings.GlobalHotkeyGesture))
+            _logger.Warn($"Не удалось зарегистрировать хоткей {_store.Settings.GlobalHotkeyGesture} (возможно, занят другой программой).");
+    }
+
+    private void HotkeyPresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressHotkeyCombo || HotkeyPresetCombo.SelectedItem is not string gesture) return;
+        _store.Settings.GlobalHotkeyGesture = gesture;
+        _store.SaveSettings();
+        _hotkey.Apply(_store.Settings.GlobalHotkeyEnabled, gesture);
+    }
+
+    private void ExportConfigButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            using var dlg = new Forms.SaveFileDialog
+            {
+                Filter = "ouRoute config (*.json)|*.json",
+                FileName = "ouRoute-settings.json",
+                Title = "Экспорт настроек и списков ouRoute"
+            };
+            if (dlg.ShowDialog() != Forms.DialogResult.OK) return;
+            ConfigTransferService.ExportToFile(dlg.FileName, _store.Settings);
+            _logger.Info("Настройки и пользовательские списки экспортированы.");
+            MascotOverlayControl.NotifyMessage("Готово! Настройки и твои списки сохранены в файл (без ключей и секретов).");
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show($"Ошибка экспорта: {ex.Message}", "ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ImportConfigButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            using var dlg = new Forms.OpenFileDialog
+            {
+                Filter = "ouRoute config (*.json)|*.json",
+                Title = "Импорт настроек и списков ouRoute"
+            };
+            if (dlg.ShowDialog() != Forms.DialogResult.OK) return;
+            ConfigTransferService.ImportFromFile(dlg.FileName, _store);
+            ThemeService.ApplyTheme(_store.Settings.Theme, this, _store.Settings.Palette);
+            _hotkey.Apply(_store.Settings.GlobalHotkeyEnabled, _store.Settings.GlobalHotkeyGesture);
+            LoadInitialUiState();
+            _logger.Info("Настройки и пользовательские списки импортированы.");
+            MascotOverlayControl.NotifyMessage("Настройки и списки успешно импортированы!");
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show($"Ошибка импорта: {ex.Message}", "ouRoute", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void SupportReportButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.7";
+            var strats = GetAllAvailableStrategies();
+            var sb = new StringBuilder();
+            sb.AppendLine($"ouRoute v{ver} | Windows {Environment.OSVersion.Version}");
+            sb.AppendLine($"Mode: {_store.Settings.Mode} | Active: {_isConnected} | Profile: {_store.Settings.SelectedStrategyId}");
+            sb.AppendLine($"Flags: GameFilter={_store.Settings.GameFilterEnabled}, IpSet={_store.Settings.IpSetMode}, Perf={_store.Settings.PerformanceModeEnabled}, Watchdog={_store.Settings.DpiWatchdogEnabled}");
+            sb.AppendLine($"Core: {_engine.IsRunning} | Tunnel: {_tunnelService.IsRunning} | TG Proxy: {_tgWsProxy.IsRunning} (port={_store.Settings.TgWsProxyPort}, compat={_store.Settings.TgWsProxyCompatMode})");
+            sb.AppendLine("Top DeepCheck:");
+            foreach (var res in _store.Settings.DeepCheckResults.Values.OrderBy(r => r.Errors).ThenBy(r => r.AverageLatencyMs == 0 ? int.MaxValue : r.AverageLatencyMs).Take(5))
+            {
+                string name = strats.FirstOrDefault(s => s.Id == res.StrategyId)?.Name ?? res.StrategyId;
+                sb.AppendLine($"  - {name}: {res.Errors}/{res.TotalChecks} errors (~{res.AverageLatencyMs} ms)");
+            }
+            sb.AppendLine("Recent Log (sanitized):");
+            var logLines = _logger.GetSnapshotText().Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).TakeLast(30);
+            foreach (string line in logLines)
+                sb.AppendLine("  " + SupportReportSanitizer.SanitizeLogText(line));
+
+            System.Windows.Clipboard.SetText(SupportReportSanitizer.SanitizeLogText(sb.ToString()));
+            SupportReportBtn.Content = "Отчёт скопирован";
+            await Task.Delay(1600);
+            SupportReportBtn.Content = "Отчёт для поддержки (без секретов)";
+        }
+        catch { }
+    }
+
+    private void NotifyIfTspuChanged(IReadOnlyList<DpiStrategy> strats)
+    {
+        var regressed = new List<string>();
+        foreach (var s in strats)
+        {
+            if (_store.Settings.PreviousDeepCheckErrors.TryGetValue(s.Id, out int prev) &&
+                _store.Settings.DeepCheckResults.TryGetValue(s.Id, out var cur))
+            {
+                if (prev == 0 && cur.Errors >= 3)
+                    regressed.Add(s.Name);
+            }
+        }
+
+        if (regressed.Count > 0)
+        {
+            bool selectedAffected = regressed.Any(n => string.Equals(n, GetSelectedStrategy()?.Name, StringComparison.OrdinalIgnoreCase));
+            string msg = selectedAffected
+                ? $"Похоже, провайдер обновил ТСПУ — твой активный профиль ухудшился! Проверенных ухудшений: {regressed.Count}. Выбери зелёный профиль в списке."
+                : $"Заметила смену ТСПУ: ухудшились профили ({regressed.Count}). Лучшие теперь сверху при сортировке!";
+            MascotOverlayControl.NotifyMessage(msg, [MascotKnowledgeBase.GetById("tspu_dnr")!, MascotKnowledgeBase.GetById("strategies")!]);
+        }
+    }
+
+    private async Task HandleWatchdogFallbackAsync()
+    {
+        if (!_isConnected || _store.Settings.Mode == ConnectionMode.Proxy) return;
+
+        string currentId = _store.Settings.SelectedStrategyId;
+        _watchdogTriedIds.Add(currentId);
+
+        var next = GetAllAvailableStrategies()
+            .Where(s => !_watchdogTriedIds.Contains(s.Id))
+            .OrderBy(s => _store.Settings.DeepCheckResults.TryGetValue(s.Id, out var r) ? r.Errors : 99)
+            .ThenBy(s => _store.Settings.DeepCheckResults.TryGetValue(s.Id, out var r) && r.AverageLatencyMs > 0 ? r.AverageLatencyMs : 9999)
+            .FirstOrDefault();
+
+        if (next is null)
+        {
+            _watchdogTriedIds.Clear();
+            return;
+        }
+
+        _logger.Info($"DPI Watchdog: переключение на «{next.Name}» после серии сбоев.");
+        _store.Settings.SelectedStrategyId = next.Id;
+        _store.SaveSettings();
+        RebuildStrategiesList();
+        await DisconnectAsync();
+        await ConnectAsync();
+        MascotOverlayControl.NotifyMessage(
+            $"Watchdog заметил сбой и переключил обход на «{next.Name}»!",
+            [MascotKnowledgeBase.GetById("tspu_dnr")!, MascotKnowledgeBase.GetById("deep_check")!]);
     }
 
     #endregion

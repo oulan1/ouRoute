@@ -258,6 +258,10 @@ public sealed class AppSettings
     public bool ShowMascot { get; set; } = true;
     public double MascotX { get; set; } = -1;
     public double MascotY { get; set; } = -1;
+    public bool DpiWatchdogEnabled { get; set; }
+    public bool GlobalHotkeyEnabled { get; set; } = true;
+    public string GlobalHotkeyGesture { get; set; } = "Ctrl+Alt+O";
+    public string? LastProExpiryNoticeDay { get; set; }
     public bool WasBypassActiveBeforeShutdown { get; set; }
     public ThemePreference Theme { get; set; } = ThemePreference.System;
     public ThemePalette Palette { get; set; } = ThemePalette.System;
@@ -265,6 +269,7 @@ public sealed class AppSettings
     public int CachedDomainCount { get; set; }
     public int CachedIpCount { get; set; }
     public Dictionary<string, DeepCheckResult> DeepCheckResults { get; set; } = new();
+    public Dictionary<string, int> PreviousDeepCheckErrors { get; set; } = new();
     public string? PreviousAutoConfigUrl { get; set; }
     public bool HadPreviousAutoConfigUrl { get; set; }
     public bool HasActivePacOverride { get; set; }

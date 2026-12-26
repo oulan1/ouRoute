@@ -12,8 +12,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>ouRoute.App.Program</StartupObject>
     <AssemblyName>ouRoute</AssemblyName>
-    <Version>1.1.6</Version>
-    <Company>ouForge</Company>
     <Product>ouRoute</Product>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>

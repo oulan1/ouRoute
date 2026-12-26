@@ -54,15 +54,25 @@ jobs:
             -p:DebugSymbols=false `
             -o publish/setup
 
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash publish/setup/ouRoute-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ouRoute-Setup.exe" | Out-File -FilePath publish/setup/SHA256SUMS.txt -Encoding ascii -NoNewline
+
       - name: Upload ouRoute-Setup.exe build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ouRoute-Setup
-          path: publish/setup/ouRoute-Setup.exe
+          path: |
+            publish/setup/ouRoute-Setup.exe
+            publish/setup/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: publish/setup/ouRoute-Setup.exe
+          files: |
+            publish/setup/ouRoute-Setup.exe
+            publish/setup/SHA256SUMS.txt
           generate_release_notes: true

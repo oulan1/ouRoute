@@ -366,4 +366,23 @@ public sealed class CoreTests
         wrapB.Transform(new byte[16], seqB);
         Assert.Equal(block2[16..], seqB);
     }
+
+    [Fact]
+    public void SupportReportSanitizer_RedactsSecretsAndParsesSha256()
+    {
+        string raw = "ok vless://abc@host:443?pbk=XYZ&sid=1234#tag key=OUR1-AAAA-BBBB RID: ABCD-1234-EF56 tg://proxy?server=127.0.0.1&port=1443&secret=dd0123456789abcdef0123456789abcdef";
+        string clean = SupportReportSanitizer.SanitizeLogText(raw);
+        Assert.DoesNotContain("abc@host", clean);
+        Assert.DoesNotContain("OUR1-AAAA", clean);
+        Assert.DoesNotContain("ABCD-1234-EF56", clean);
+        Assert.DoesNotContain("0123456789abcdef", clean);
+        Assert.Contains("vless://[REDACTED]", clean);
+        Assert.Contains("OUR1-[REDACTED]", clean);
+        Assert.Contains("secret=[REDACTED]", clean);
+
+        string fakeHash = new('a', 64);
+        string sums = $"# comment\n{fakeHash}  ouRoute-Setup.exe\n{new string('b', 64)} *other.exe\n";
+        Assert.Equal(fakeHash, SupportReportSanitizer.ExtractSha256ForFile(sums, "ouRoute-Setup.exe"));
+        Assert.Null(SupportReportSanitizer.ExtractSha256ForFile(sums, "missing.exe"));
+    }
 }

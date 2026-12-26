@@ -54,6 +54,21 @@
                                Foreground="{DynamicResource MdOnSurfaceBrush}"/>
                 </Border>
 
+                <!-- Unobtrusive Notification Badge ("!") for updates / TSPU shifts / Pro reminder -->
+                <Border x:Name="NotifyBadge"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="4,2,0,0"
+                        Width="18" Height="18"
+                        CornerRadius="9"
+                        Background="{DynamicResource MdPrimaryBrush}"
+                        BorderBrush="{DynamicResource MdSurfaceSolidBrush}"
+                        BorderThickness="1.5"
+                        IsHitTestVisible="False">
+                    <TextBlock Text="!" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MdOnPrimaryBrush}"/>
+                </Border>
+
                 <!-- Pixel Sleep Zzz Layer -->
                 <Canvas x:Name="SleepZzzCanvas"
                         Width="96" Height="116"

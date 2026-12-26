@@ -55,6 +55,8 @@ public partial class MascotOverlay : System.Windows.Controls.UserControl
     private int _typingIndex;
     private TextBlock? _typingTextBlock;
     private IReadOnlyList<MascotTopic> _pendingRelatedTopics = [];
+    private string? _queuedNotificationText;
+    private IReadOnlyList<MascotTopic>? _queuedNotificationRelated;
 
     private Action<double, double>? _savePosition;
     private Func<Task<string>>? _cmdReliable;
@@ -311,6 +313,26 @@ public partial class MascotOverlay : System.Windows.Controls.UserControl
                 ApplyMoodVisual(MascotMood.Idle);
         };
         done.Start();
+    }
+
+    public void NotifyMessage(string text, IReadOnlyList<MascotTopic>? related = null)
+    {
+        if (!_enabled) return;
+        if (_isChatOpen)
+        {
+            AppendMascotMessageWithTyping(text, related ?? MascotKnowledgeBase.GetStarterTopics().Take(3).ToArray());
+            return;
+        }
+
+        _queuedNotificationText = text;
+        _queuedNotificationRelated = related;
+        NotifyBadge.Visibility = Visibility.Visible;
+        NotifyActivity();
+
+        var hop = new DoubleAnimationUsingKeyFrames();
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(-8, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(140)), new CubicEase { EasingMode = EasingMode.EaseOut }));
+        hop.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(320)), new BounceEase { Bounces = 1, Bounciness = 2 }));
+        RigTranslate.BeginAnimation(TranslateTransform.YProperty, hop);
     }
 
     public bool HandleEscapeKey()
@@ -1089,7 +1111,17 @@ public partial class MascotOverlay : System.Windows.Controls.UserControl
         BubbleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = popEase });
         BubbleTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 
-        if (!_hasGreeted)
+        NotifyBadge.Visibility = Visibility.Collapsed;
+        if (_queuedNotificationText is not null)
+        {
+            _hasGreeted = true;
+            string note = _queuedNotificationText;
+            var rel = _queuedNotificationRelated;
+            _queuedNotificationText = null;
+            _queuedNotificationRelated = null;
+            AppendMascotMessageWithTyping(note, rel ?? MascotKnowledgeBase.GetStarterTopics().Take(3).ToArray());
+        }
+        else if (!_hasGreeted)
         {
             _hasGreeted = true;
             string greeting = _isPro

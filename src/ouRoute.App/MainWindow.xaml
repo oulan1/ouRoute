@@ -454,6 +454,7 @@
                                             <TextBlock x:Name="TgProxyStatusTitle" Text="Отключён" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                         </StackPanel>
                                         <TextBlock x:Name="TgProxyStatusSub" Text="Включите, чтобы проксировать трафик Telegram через WebSocket" FontSize="11.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        <Button x:Name="TgProxyAutoPortBtn" Style="{StaticResource MdTonalButton}" Content="Запустить на 1444" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="10,4" MinHeight="28" FontSize="11" Click="TgProxyAutoPortButton_Click"/>
                                     </StackPanel>
                                     <CheckBox x:Name="TgProxySwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="TgProxySwitch_Click"/>
                                 </Grid>
@@ -577,6 +578,7 @@
                                     </StackPanel>
                                 </Border>
                                 <TextBlock x:Name="SubDetailText" Text="Расширенный обход, Pro-стратегии и точечные прокси" FontSize="12" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SubExpiryWarningText" Text="" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource MdWarningBrush}" Margin="0,0,0,8" TextWrapping="Wrap" Visibility="Collapsed"/>
                                 <Button x:Name="SubBuyBtn" Style="{StaticResource MdFilledButton}" Content="Купить" Click="OpenBuyPro_Click"/>
                                 <Button x:Name="SubActivateBtn" Style="{StaticResource MdTonalButton}" Content="Активировать ключ" Margin="0,8,0,0" Click="OpenActivateKey_Click"/>
                             </StackPanel>
@@ -718,6 +720,31 @@
                                     <CheckBox x:Name="PerformanceModeSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="PerformanceModeSwitch_Click"/>
                                 </Grid>
 
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Умный Watchdog для DPI" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="При 3 сбоях подряд переключает на следующий рабочий профиль" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="DpiWatchdogSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock Text="Глобальный хоткей" FontSize="13" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        <TextBlock Text="Включает и выключает обход поверх игр и браузера" FontSize="11.5" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                        <ComboBox x:Name="HotkeyPresetCombo" Margin="0,6,0,0" HorizontalAlignment="Left" Width="128" FontSize="11.5" SelectionChanged="HotkeyPresetCombo_SelectionChanged"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="GlobalHotkeySwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="GlobalHotkeySwitch_Click"/>
+                                </Grid>
+
                                 <Grid Margin="0,0,0,14">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -729,6 +756,17 @@
                                     </StackPanel>
                                     <CheckBox x:Name="EnableLogSwitch" Grid.Column="1" Style="{StaticResource MdSwitch}" VerticalAlignment="Center" Click="SettingSwitch_Changed"/>
                                 </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="ExportConfigBtn" Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="Экспорт настроек" Margin="0,0,4,0" Padding="10,6" FontSize="11.5" Click="ExportConfigButton_Click"/>
+                                    <Button x:Name="ImportConfigBtn" Grid.Column="1" Style="{StaticResource MdOutlinedButton}" Content="Импорт настроек" Margin="4,0,0,0" Padding="10,6" FontSize="11.5" Click="ImportConfigButton_Click"/>
+                                </Grid>
+
+                                <Button x:Name="SupportReportBtn" Style="{StaticResource MdOutlinedButton}" Content="Отчёт для поддержки (без секретов)" Margin="0,0,0,14" Padding="10,6" FontSize="11.5" Click="SupportReportButton_Click"/>
 
                                 <StackPanel>
                                     <TextBlock Text="Тема и палитра Material You" FontSize="13" FontWeight="Medium" Margin="0,0,0,6"/>
@@ -1033,9 +1071,22 @@
                         <TextBlock x:Name="UpdateModalTitle" Text="Обновление ouRoute" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBlock x:Name="UpdateModalPercentText" Text="0%" Style="{StaticResource MdMonoDigits}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MdPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <TextBlock x:Name="UpdateModalSub" Text="Загрузка обновления..." FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+                    <TextBlock x:Name="UpdateModalSub" Text="Загрузка обновления..." FontSize="12.5" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <Border x:Name="UpdateModalNotesCard" Visibility="Collapsed" Background="{DynamicResource MdSurfaceLowBrush}" BorderBrush="{DynamicResource MdOutlineVariantBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,0,0,12">
+                        <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="UpdateModalNotesText" Text="" FontSize="11" Foreground="{DynamicResource MdOnSurfaceVariantBrush}" TextWrapping="Wrap"/>
+                        </ScrollViewer>
+                    </Border>
                     <ProgressBar x:Name="UpdateModalProgressBar" Style="{StaticResource MdWavyProgressBar}" Minimum="0" Maximum="100" Value="0" Height="10" Margin="0,0,0,12"/>
                     <TextBlock x:Name="UpdateModalHint" Text="Пожалуйста, не закрывайте программу." FontSize="11" Foreground="{DynamicResource MdMutedBrush}" TextWrapping="Wrap"/>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Style="{StaticResource MdTonalButton}" Content="GitHub Releases" Margin="0,0,4,0" Padding="8,5" MinHeight="28" FontSize="11" Click="OpenGitHubReleases_Click"/>
+                        <Button Grid.Column="1" Style="{StaticResource MdOutlinedButton}" Content="Поддержка" Margin="4,0,0,0" Padding="8,5" MinHeight="28" FontSize="11" Click="OpenSupportTelegram_Click"/>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>
